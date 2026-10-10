@@ -25,6 +25,7 @@ data class IllustDetail(
     val isLiked: Boolean,
     val isBookmarked: Boolean,
     val bookmarkId: String?,
+    val bookmarkPrivate: Boolean = false,
 )
 
 @Immutable

@@ -25,8 +25,8 @@ class LocalLikeStore(private val settings: Settings) {
     fun markLiked(illustId: String) {
         if (_state.value.contains(illustId)) return
         val next = _state.value + illustId
-        _state.value = next
         settings.putString(KEY, JSON.encodeToString(LikeData.serializer(), LikeData(next)))
+        _state.value = next
     }
 
     private fun load(): Set<String> {

@@ -4,6 +4,7 @@ import com.russhwolf.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
@@ -75,6 +76,8 @@ data class LocalBookmarksData(
     val items: Map<String, Set<String>> = emptyMap(),
     /** illustId -> pixiv bookmarkId, when user opted to also sync to pixiv */
     val pixivBookmarkIds: Map<String, String> = emptyMap(),
+    /** Preserve the chosen privacy when editing an already synced bookmark. */
+    val pixivPrivate: Map<String, Boolean> = emptyMap(),
     /** Minimal info needed to render the Bookmarks tab. */
     val saved: Map<String, SavedIllust> = emptyMap(),
 )
@@ -87,11 +90,13 @@ data class LocalBookmarksData(
  */
 class LocalBookmarkStore(private val settings: Settings) {
 
+    internal val pixivSyncMutex = Mutex()
+
     private val _state = MutableStateFlow(load())
     val state: StateFlow<LocalBookmarksData> = _state.asStateFlow()
 
     fun isBookmarked(illustId: String): Boolean =
-        _state.value.items[illustId]?.isNotEmpty() == true
+        _state.value.items[illustId]?.isNotEmpty() == true || illustId in _state.value.pixivBookmarkIds
 
     fun foldersOf(illustId: String): Set<String> =
         _state.value.items[illustId].orEmpty()
@@ -155,9 +160,10 @@ class LocalBookmarkStore(private val settings: Settings) {
     fun removeFromAllFolders(illustId: String) {
         update {
             val items = it.items.toMutableMap().apply { remove(illustId) }
-            val pixivIds = it.pixivBookmarkIds.toMutableMap().apply { remove(illustId) }
             val saved = it.saved.toMutableMap().apply { remove(illustId) }
-            it.copy(items = items, pixivBookmarkIds = pixivIds, saved = saved)
+            // Remote IDs must survive local removal until pixiv confirms deletion.
+            // Otherwise a failed request cannot be retried from the bookmark sheet.
+            it.copy(items = items, saved = saved)
         }
     }
 
@@ -170,18 +176,20 @@ class LocalBookmarkStore(private val settings: Settings) {
         }
     }
 
-    fun rememberPixivBookmark(illustId: String, bookmarkId: String?) {
+    fun rememberPixivBookmark(illustId: String, bookmarkId: String?, private: Boolean = false) {
         update {
             val ids = it.pixivBookmarkIds.toMutableMap()
+            val privacy = it.pixivPrivate.toMutableMap()
             if (bookmarkId == null) ids.remove(illustId) else ids[illustId] = bookmarkId
-            it.copy(pixivBookmarkIds = ids)
+            if (bookmarkId == null) privacy.remove(illustId) else privacy[illustId] = private
+            it.copy(pixivBookmarkIds = ids, pixivPrivate = privacy)
         }
     }
 
     private fun update(block: (LocalBookmarksData) -> LocalBookmarksData) {
         val next = block(_state.value)
-        _state.value = next
         settings.putString(KEY, JSON.encodeToString(LocalBookmarksData.serializer(), next))
+        _state.value = next
     }
 
     private fun load(): LocalBookmarksData {

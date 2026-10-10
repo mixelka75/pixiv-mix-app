@@ -1,5 +1,8 @@
 package wtf.mxl.pixmix.shared.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -10,6 +13,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import wtf.mxl.pixmix.shared.domain.model.IllustSummary
 import wtf.mxl.pixmix.shared.feature.actions.FeedActionsController
 import wtf.mxl.pixmix.shared.ui.bookmarks.BookmarkFolderSheet
@@ -40,14 +45,16 @@ fun FeedActionsHost(
 
     val actions = FeedActions(
         likedIds = likedIds,
-        bookmarkedIds = bookmarkData.items.keys,
+        bookmarkedIds = bookmarkData.items.keys + bookmarkData.pixivBookmarkIds.keys,
         onLike = controller::like,
         onBookmarkClick = { bookmarkSheetFor = it },
         onDownloadClick = { illust, page -> downloadSheetFor = illust to page },
     )
 
-    content(actions)
-    snackbarSlot()
+    Box(Modifier.fillMaxSize()) {
+        content(actions)
+        Box(Modifier.align(Alignment.BottomCenter).padding(12.dp)) { snackbarSlot() }
+    }
 
     bookmarkSheetFor?.let { illust ->
         BookmarkFolderSheet(
@@ -55,9 +62,10 @@ fun FeedActionsHost(
             folders = bookmarkData.folders,
             initiallySelected = bookmarkData.items[illust.id].orEmpty(),
             initiallySyncedToPixiv = bookmarkData.pixivBookmarkIds.containsKey(illust.id),
+            initiallyPrivate = bookmarkData.pixivPrivate[illust.id] ?: false,
             onDismiss = { bookmarkSheetFor = null },
             onSave = { result ->
-                controller.saveBookmark(illust, result, bookmarkData)
+                controller.saveBookmark(illust, result)
                 bookmarkSheetFor = null
             },
         )

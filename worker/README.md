@@ -47,9 +47,10 @@ ALLOWED_ORIGIN = "*"
   hostname on a Cloudflare-managed zone in the same account. wrangler creates
   the DNS record + SSL automatically; the friendly URL is up within a minute.
 * **CORS origin** — set this to the URL where your web client will be hosted
-  (e.g. `https://pixiv.example.com`). Wildcard `*` works for personal/native
-  use, but the browser refuses to send credentials with a wildcard origin, so
-  the web build can't authenticate against `*`.
+  (e.g. `https://pixiv.example.com`). Wildcard `*` permits any browser origin and reflects it in CORS responses.
+  Prefer an explicit origin for a hosted web client. Native clients without an
+  Origin header can still connect. The token is required in either mode; an
+  unset token returns HTTP 503 instead of opening an unauthenticated proxy.
 
 ## Routes
 
@@ -70,10 +71,20 @@ ALLOWED_ORIGIN = "*"
 
 | Header | Purpose |
 |---|---|
-| `X-Pixmix-Set-Cookie` | Mirrors upstream `Set-Cookie`. The web client should parse this and update its cookie store. |
+| `X-Pixmix-Set-Cookie` | JSON array of individual upstream `Set-Cookie` strings, preserving multiple cookies and Expires commas. Only returned for `/pixiv/` responses. |
 
 ## Tail logs
 
 ```bash
 npx wrangler tail
 ```
+
+## Local verification
+
+```bash
+npm test
+```
+
+This runs the TypeScript check and offline regression tests for authentication,
+CORS, forwarding, cookie isolation, redirects, and upstream failure handling.
+Image routes accept GET/HEAD and never forward session cookies or CSRF tokens.

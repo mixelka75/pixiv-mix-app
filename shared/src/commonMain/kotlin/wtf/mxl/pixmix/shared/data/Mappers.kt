@@ -66,6 +66,7 @@ fun IllustDetailDto.toDomain(): IllustDetail = IllustDetail(
     isLiked = likeData,
     isBookmarked = isBookmarked || bookmarkData != null,
     bookmarkId = bookmarkData?.id,
+    bookmarkPrivate = bookmarkData?.private ?: false,
 )
 
 fun IllustPageDto.toDomain(): IllustPage = IllustPage(

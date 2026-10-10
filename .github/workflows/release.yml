@@ -29,31 +29,35 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > ~/.keystores/release.jks
             echo "ANDROID_KEYSTORE_FILE=$HOME/.keystores/release.jks" >> "$GITHUB_ENV"
           else
-            echo "No keystore secret set — skipping signed release build."
+            echo "::error::The existing Android release keystore is required; refusing a debug or unsigned replacement."
+            exit 1
           fi
 
-      - name: Build release APK (signed if keystore present)
+      - name: Build signed release APK
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_FILE" ]; then
-            ./gradlew :composeApp:assembleRelease --no-daemon
-          else
-            ./gradlew :composeApp:assembleDebug --no-daemon
-          fi
+          ./gradlew :composeApp:assembleRelease --no-daemon
+
+      - name: Verify update compatibility
+        run: |
+          set -euo pipefail
+          APK=composeApp/build/outputs/apk/release/composeApp-release.apk
+          # Public signing certificate of PixMix v0.4.2; no private key is stored here.
+          EXPECTED_CERT=f909ef400e9be76e50d927a7c9f98596b35e843653d4c8034b34604d84d359af
+          ACTUAL_CERT=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          test "$ACTUAL_CERT" = "$EXPECTED_CERT" || { echo "::error::Signing key changed; this APK cannot update existing PixMix installs."; exit 1; }
+          BADGING=$("$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK")
+          test "$(echo "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = "wtf.mxl.pixmix"
+          VERSION_CODE=$(echo "$BADGING" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p")
+          test "$VERSION_CODE" -gt 10 || { echo "::error::Increase versionCode before releasing an update."; exit 1; }
 
       - name: Stage APK
         run: |
           mkdir -p out
-          if [ -f composeApp/build/outputs/apk/release/composeApp-release.apk ]; then
-            cp composeApp/build/outputs/apk/release/composeApp-release.apk out/PixMix-release.apk
-          elif [ -f composeApp/build/outputs/apk/release/composeApp-release-unsigned.apk ]; then
-            cp composeApp/build/outputs/apk/release/composeApp-release-unsigned.apk out/PixMix-release-unsigned.apk
-          else
-            cp composeApp/build/outputs/apk/debug/composeApp-debug.apk out/PixMix-debug.apk
-          fi
+          cp composeApp/build/outputs/apk/release/composeApp-release.apk out/PixMix-release.apk
           ls -la out/
 
       - uses: actions/upload-artifact@v4

@@ -3,6 +3,11 @@ package wtf.mxl.pixmix.shared.feature.illust
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -27,6 +33,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,10 +44,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -47,6 +54,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.launch
 import wtf.mxl.pixmix.shared.ui.ErrorState
+import wtf.mxl.pixmix.shared.ui.GalleryHeader
 import wtf.mxl.pixmix.shared.util.userMessage
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +62,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import wtf.mxl.pixmix.shared.domain.model.IllustDetail
 import wtf.mxl.pixmix.shared.domain.model.IllustPage
@@ -76,28 +88,24 @@ fun IllustDetailScreen(component: IllustDetailComponent, modifier: Modifier = Mo
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHost) },
         topBar = {
-            TopAppBar(
-                title = { Text(state.detail?.title ?: "Loading…", maxLines = 1) },
-                navigationIcon = {
+            GalleryHeader(
+                title = state.detail?.title?.ifBlank { "Без названия" } ?: "Иллюстрация",
+                subtitle = state.detail?.author?.name ?: "Открываем работу…",
+                leading = {
                     IconButton(onClick = component::back) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
                 },
                 actions = {
-                    if (state.detail != null) {
+                    state.detail?.let { detail ->
                         IconButton(onClick = {
-                            clipboard.setText(AnnotatedString(
-                                "https://www.pixiv.net/artworks/${state.detail!!.id}"
-                            ))
+                            clipboard.setText(AnnotatedString("https://www.pixiv.net/artworks/${detail.id}"))
                             coScope.launch { snackbarHost.showSnackbar("Ссылка скопирована") }
                         }) {
                             Icon(Icons.Filled.Link, contentDescription = "Скопировать ссылку")
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
             )
         },
     ) { padding ->
@@ -110,18 +118,25 @@ fun IllustDetailScreen(component: IllustDetailComponent, modifier: Modifier = Mo
                         modifier = Modifier.align(Alignment.Center),
                         onRetry = component::retry,
                     )
-                    state.detail != null -> DetailContent(
-                        detail = state.detail!!,
-                        summary = component.toIllustSummary() ?: state.detail!!.toSummary(),
-                        pages = state.pages,
-                        related = state.related,
-                        relatedLayout = layout,
-                        loadingRelated = state.loadingRelated,
-                        onPageClick = component::openViewer,
-                        onRelatedClick = component::openIllust,
-                        onTagClick = component::openTag,
-                        actions = actions,
-                    )
+                    state.detail != null -> Column(Modifier.fillMaxSize()) {
+                        val detail = state.detail!!
+                        val summary = component.toIllustSummary() ?: detail.toSummary()
+                        Box(Modifier.weight(1f)) {
+                            DetailContent(
+                                detail = detail,
+                                pages = state.pages,
+                                related = state.related,
+                                relatedLayout = layout,
+                                loadingRelated = state.loadingRelated,
+                                relatedError = state.relatedError,
+                                onRetryRelated = component::retryRelated,
+                                onPageClick = component::openViewer,
+                                onRelatedClick = component::openIllust,
+                                onTagClick = component::openTag,
+                            )
+                        }
+                        DetailQuickActions(detail, summary, actions)
+                    }
                 }
             }
         }
@@ -150,26 +165,30 @@ private fun IllustDetail.toSummary(): IllustSummary = IllustSummary(
 @Composable
 private fun DetailContent(
     detail: IllustDetail,
-    summary: IllustSummary,
     pages: List<IllustPage>,
     related: List<IllustSummary>,
     relatedLayout: FeedLayout,
     loadingRelated: Boolean,
+    relatedError: String?,
+    onRetryRelated: () -> Unit,
     onPageClick: (Int) -> Unit,
     onRelatedClick: (String) -> Unit,
     onTagClick: (String) -> Unit,
-    actions: FeedActions,
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp),
+    BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+      val contentWidth = maxWidth.coerceAtMost(1000.dp)
+      val columns = (contentWidth / 160.dp).toInt().coerceAtLeast(2)
+      LazyColumn(
+        modifier = Modifier.widthIn(max = 1000.dp).fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
     ) {
-        itemsIndexed(pages) { index, page ->
+        itemsIndexed(pages, key = { index, _ -> "page-$index" }) { index, page ->
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.Black)
-                    .clickable { onPageClick(index) },
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable(onClickLabel = "Открыть страницу на весь экран", role = Role.Button) { onPageClick(index) },
             ) {
                 // Use Modifier.aspectRatio so the image scales with the actual list width
                 // rather than a hardcoded 360 (which made desktop images comically small).
@@ -177,27 +196,26 @@ private fun DetailContent(
                     .coerceIn(0.3f, 3f)
                 PixivImage(
                     url = page.regularUrl,
-                    contentDescription = detail.title,
+                    contentDescription = "${detail.title}, страница ${index + 1} из ${pages.size}",
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(ratio),
                     contentScale = ContentScale.Fit,
                 )
             }
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(12.dp))
         }
 
         item {
-            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                Text(detail.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                .clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surface).padding(20.dp)) {
+                Text(detail.title.ifBlank { "Без названия" }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "by ${detail.author.name}",
+                    detail.author.name,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 )
-                Spacer(Modifier.height(12.dp))
-                ActionRow(detail = detail, summary = summary, actions = actions)
                 Spacer(Modifier.height(12.dp))
                 StatsRow(detail)
                 if (detail.tags.isNotEmpty()) {
@@ -218,11 +236,11 @@ private fun DetailContent(
             }
         }
 
-        if (related.isNotEmpty() || loadingRelated) {
+        if (related.isNotEmpty() || loadingRelated || relatedError != null) {
             item {
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(
-                        "Related",
+                        "Вам также понравится",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -230,21 +248,33 @@ private fun DetailContent(
             }
         }
 
+        if (loadingRelated) {
+            item(key = "related-loading") {
+                Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+                }
+            }
+        }
+        if (relatedError != null) {
+            item(key = "related-error") {
+                ErrorState(message = userMessageOf(relatedError), onRetry = onRetryRelated)
+            }
+        }
+
         when (relatedLayout) {
             FeedLayout.Grid -> {
-                // Render as 3-column rows so we can stay inside the outer LazyColumn.
-                related.chunked(3).forEach { row ->
+                related.chunked(columns).forEach { row ->
                     item(key = "related-row-${row.firstOrNull()?.id}") {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             row.forEach { illust ->
                                 Box(modifier = Modifier.weight(1f)) { RelatedCell(illust, onRelatedClick) }
                             }
-                            repeat(3 - row.size) { Box(modifier = Modifier.weight(1f)) {} }
+                            repeat(columns - row.size) { Box(modifier = Modifier.weight(1f)) {} }
                         }
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
             }
@@ -255,6 +285,7 @@ private fun DetailContent(
                 }
             }
         }
+      }
     }
 }
 
@@ -264,12 +295,12 @@ private fun RelatedCell(illust: IllustSummary, onClick: (String) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable { onClick(illust.id) },
     ) {
         PixivImage(url = illust.thumbnailUrl, contentDescription = illust.title, modifier = Modifier.fillMaxSize())
-        if (illust.xRestrict == XRestrict.R18) MiniBadge("R-18", Modifier.align(Alignment.TopStart))
+        if (illust.xRestrict != XRestrict.Safe) MiniBadge(if (illust.xRestrict == XRestrict.R18G) "R-18G" else "R-18", Modifier.align(Alignment.TopStart))
         if (illust.pageCount > 1) MiniBadge("${illust.pageCount}", Modifier.align(Alignment.TopEnd))
     }
 }
@@ -290,7 +321,7 @@ private fun RelatedFeedCard(illust: IllustSummary, onClick: (String) -> Unit) {
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
-            if (illust.xRestrict == XRestrict.R18) MiniBadge("R-18", Modifier.align(Alignment.TopStart).padding(8.dp))
+            if (illust.xRestrict != XRestrict.Safe) MiniBadge(if (illust.xRestrict == XRestrict.R18G) "R-18G" else "R-18", Modifier.align(Alignment.TopStart).padding(8.dp))
             if (illust.pageCount > 1) MiniBadge("${illust.pageCount}", Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         Text(
@@ -319,45 +350,50 @@ private fun MiniBadge(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ActionRow(
+private fun DetailQuickActions(
     detail: IllustDetail,
     summary: IllustSummary,
     actions: FeedActions,
 ) {
     val liked = detail.isLiked || actions.isLiked(detail.id)
-    val bookmarked = detail.isBookmarked || actions.isBookmarked(detail.id)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IconButton(onClick = { actions.onLike(detail.id) }) {
-            Icon(
-                imageVector = if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = "Like",
-                tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
+    val bookmarked = actions.isBookmarked(detail.id)
+    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
+      Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { actions.onLike(detail.id) },
+            modifier = Modifier.weight(1f).semantics { stateDescription = if (liked) "Отмечено как понравившееся" else "Не отмечено" }) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                contentDescription = null, modifier = Modifier.size(22.dp))
+            Text("Нравится", style = MaterialTheme.typography.labelSmall)
+          }
         }
-        IconButton(onClick = { actions.onBookmarkClick(summary) }) {
-            Icon(
-                imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                contentDescription = "Bookmark",
-                tint = if (bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
+        FilledTonalButton(onClick = { actions.onBookmarkClick(summary) },
+            modifier = Modifier.weight(1f).semantics { stateDescription = if (bookmarked) "Сохранено" else "Не сохранено" }) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                contentDescription = null, modifier = Modifier.size(22.dp))
+            Text(if (bookmarked) "Сохранено" else "В папку", style = MaterialTheme.typography.labelSmall)
+          }
         }
-        IconButton(onClick = { actions.onDownloadClick(summary, null) }) {
-            Icon(
-                imageVector = Icons.Filled.Download,
-                contentDescription = "Download",
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
+        TextButton(onClick = { actions.onDownloadClick(summary, null) }, modifier = Modifier.weight(1f)) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(22.dp))
+            Text("Скачать", style = MaterialTheme.typography.labelSmall)
+          }
         }
+      }
     }
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun StatsRow(detail: IllustDetail) {
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Stat("Views", detail.viewCount)
-        Stat("Likes", detail.likeCount)
-        Stat("Bookmarks", detail.bookmarkCount)
-        Stat("Comments", detail.commentCount)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Stat("Просмотры", detail.viewCount)
+        Stat("Нравится", detail.likeCount)
+        Stat("Закладки", detail.bookmarkCount)
+        Stat("Комментарии", detail.commentCount)
     }
 }
 

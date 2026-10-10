@@ -6,7 +6,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.isSuccess
@@ -14,6 +14,8 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import wtf.mxl.pixmix.shared.util.runCoroutineCatching
 import java.io.File
 import java.io.FileOutputStream
@@ -26,15 +28,17 @@ actual class ImageDownloader(
     actual suspend fun saveImage(url: String, suggestedFilename: String): Result<String> =
         runCoroutineCatching {
             withContext(Dispatchers.IO) {
-                val response: HttpResponse = httpClient.get(url)
-                if (!response.status.isSuccess()) {
-                    error("download failed: HTTP ${response.status.value}")
-                }
-                val mime = mimeFor(suggestedFilename)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    saveViaMediaStore(suggestedFilename, mime, response.bodyAsChannel())
-                } else {
-                    saveLegacy(suggestedFilename, response.bodyAsChannel())
+                httpClient.prepareGet(url).execute { response: HttpResponse ->
+                    if (!response.status.isSuccess()) {
+                        error("download failed: HTTP ${response.status.value}")
+                    }
+                    val filename = safeDownloadFilename(suggestedFilename)
+                    val mime = mimeFor(filename)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        saveViaMediaStore(filename, mime, response.bodyAsChannel())
+                    } else {
+                        saveLegacy(filename, response.bodyAsChannel())
+                    }
                 }
             }
         }
@@ -52,21 +56,29 @@ actual class ImageDownloader(
         try {
             resolver.openOutputStream(uri)?.use { copy(body, it) }
                 ?: error("could not open output stream for $uri")
+            currentCoroutineContext().ensureActive()
+            val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            check(resolver.update(uri, done, null, null) > 0) { "Could not finish saving the image" }
         } catch (t: Throwable) {
             resolver.delete(uri, null, null)
             throw t
         }
-        val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-        resolver.update(uri, done, null, null)
         return uri.toString()
     }
 
     private suspend fun saveLegacy(name: String, body: ByteReadChannel): String {
-        @Suppress("DEPRECATION")
-        val baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-        val dir = File(baseDir, "PixMix").apply { mkdirs() }
-        val outFile = File(dir, name)
-        FileOutputStream(outFile).use { copy(body, it) }
+        val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+            ?: error("Picture storage is unavailable")
+        val dir = File(baseDir, "PixMix")
+        check(dir.isDirectory || dir.mkdirs()) { "Could not create the download folder" }
+        val outFile = File.createTempFile(name.substringBeforeLast('.').take(80).padEnd(3, '_') + "_", ".${name.substringAfterLast('.', "jpg")}", dir)
+        try {
+            FileOutputStream(outFile).use { copy(body, it) }
+            currentCoroutineContext().ensureActive()
+        } catch (t: Throwable) {
+            outFile.delete()
+            throw t
+        }
         // Make the new file visible in the gallery.
         android.media.MediaScannerConnection.scanFile(
             context, arrayOf(outFile.absolutePath), null, null,
@@ -76,10 +88,11 @@ actual class ImageDownloader(
 
     private suspend fun copy(channel: ByteReadChannel, out: OutputStream) {
         val buf = ByteArray(64 * 1024)
-        while (!channel.isClosedForRead) {
+        while (true) {
+            currentCoroutineContext().ensureActive()
             val read = channel.readAvailable(buf, 0, buf.size)
-            if (read <= 0) break
-            out.write(buf, 0, read)
+            if (read < 0) break
+            if (read > 0) out.write(buf, 0, read)
         }
         out.flush()
     }
@@ -95,4 +108,3 @@ actual class ImageDownloader(
         }
     }
 }
-

@@ -5,6 +5,8 @@ import wtf.mxl.pixmix.shared.data.api.PixivAjaxApi
 import wtf.mxl.pixmix.shared.data.toDomain
 import wtf.mxl.pixmix.shared.domain.model.IllustSummary
 
+data class SearchPage(val items: List<IllustSummary>, val nextPage: Int?)
+
 class SearchRepository(private val api: PixivAjaxApi) {
 
     suspend fun searchArtworks(
@@ -12,9 +14,24 @@ class SearchRepository(private val api: PixivAjaxApi) {
         page: Int = 1,
         mode: FeedMode = FeedMode.All,
         order: String = "date_d",
-    ): Result<List<IllustSummary>> = wtf.mxl.pixmix.shared.util.runCoroutineCatching {
+    ): Result<List<IllustSummary>> = searchPage(keyword, page, mode, order).map { it.items }
+
+    suspend fun searchPage(
+        keyword: String,
+        page: Int = 1,
+        mode: FeedMode = FeedMode.All,
+        order: String = "date_d",
+    ): Result<SearchPage> = wtf.mxl.pixmix.shared.util.runCoroutineCatching {
         val env = api.searchArtworks(keyword, page = page, mode = mode, order = order)
         if (env.error || env.body == null) error(env.message.ifBlank { "search failed" })
-        env.body.illustManga.data.map { it.toDomain() }
+        val section = env.body.illustManga
+        SearchPage(
+            items = section.data.map { it.toDomain() },
+            nextPage = when {
+                section.data.isEmpty() -> null
+                section.lastPage > 0 && page >= section.lastPage -> null
+                else -> page + 1
+            },
+        )
     }
 }

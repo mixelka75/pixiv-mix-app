@@ -23,13 +23,19 @@ val sharedModule = module {
         buildPixivHttpClient(
             cookies = get(),
             proxyConfig = { prefs.proxy.value },
-            enableLogging = true,
+            enableLogging = false,
         )
     }
-    single { CsrfTokenProvider(get()) }
+    single {
+        val session: SessionStore = get()
+        CsrfTokenProvider(get(), sessionKey = { session.session.value?.phpSessId })
+    }
     single { PixivAjaxApi(client = get(), csrf = get()) }
     single { DiscoveryRepository(get()) }
-    single { IllustRepository(api = get(), csrf = get()) }
+    single {
+        val session: SessionStore = get()
+        IllustRepository(api = get(), csrf = get(), isLoggedIn = session::isLoggedIn)
+    }
     single { SearchRepository(get()) }
     single { RankingRepository(get()) }
     single { LocalBookmarkStore(get()) }

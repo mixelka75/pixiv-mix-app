@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import wtf.mxl.pixmix.shared.data.local.LocalBookmarkStore
 import wtf.mxl.pixmix.shared.data.local.LocalLikeStore
 import wtf.mxl.pixmix.shared.data.repository.IllustRepository
@@ -28,7 +31,7 @@ class IllustDetailComponent(
     private val repo: IllustRepository,
     prefs: UserPrefs,
     likeStore: LocalLikeStore,
-    bookmarkStore: LocalBookmarkStore,
+    private val bookmarkStore: LocalBookmarkStore,
     imageDownloader: ImageDownloader,
     private val onOpenViewer: (illustId: String, startIndex: Int) -> Unit,
     private val onOpenIllust: (String) -> Unit,
@@ -43,6 +46,7 @@ class IllustDetailComponent(
         val loading: Boolean = true,
         val loadingRelated: Boolean = false,
         val error: String? = null,
+        val relatedError: String? = null,
     )
 
     private val _state = MutableStateFlow(State())
@@ -52,6 +56,7 @@ class IllustDetailComponent(
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var loadJob: Job? = null
+    private var relatedJob: Job? = null
 
     val actions: FeedActionsController = FeedActionsController(
         likeStore = likeStore,
@@ -84,47 +89,25 @@ class IllustDetailComponent(
     }
 
     fun retry() = load()
+    fun retryRelated() = loadRelated()
     fun back() = onBack()
     fun openViewer(index: Int) = onOpenViewer(illustId, index)
     fun openIllust(id: String) = onOpenIllust(id)
     fun openTag(tag: String) = onOpenTagSearch(tag)
 
-    fun toggleLike() {
-        val current = _state.value.detail ?: return
-        if (current.isLiked) return
-        scope.launch {
-            val res = repo.like(illustId)
-            res.onSuccess { _state.value = _state.value.copy(detail = current.copy(isLiked = true)) }
-        }
-    }
-
-    fun toggleBookmark(private: Boolean = false) {
-        val current = _state.value.detail ?: return
-        scope.launch {
-            if (current.isBookmarked && current.bookmarkId != null) {
-                val res = repo.unbookmark(current.bookmarkId)
-                res.onSuccess {
-                    _state.value = _state.value.copy(
-                        detail = current.copy(isBookmarked = false, bookmarkId = null),
-                    )
-                }
-            } else {
-                val res = repo.bookmark(illustId, private)
-                res.onSuccess { newId ->
-                    _state.value = _state.value.copy(
-                        detail = current.copy(isBookmarked = true, bookmarkId = newId),
-                    )
-                }
-            }
-        }
-    }
-
     private fun load() {
         loadJob?.cancel()
+        relatedJob?.cancel()
         loadJob = scope.launch {
-            _state.value = _state.value.copy(loading = true, error = null)
-            val detailRes = repo.detail(illustId)
-            val pagesRes = repo.pages(illustId)
+            _state.value = _state.value.copy(loading = true, error = null, loadingRelated = false, relatedError = null)
+            val detailRequest = async { repo.detail(illustId) }
+            val pagesRequest = async { repo.pages(illustId) }
+            val detailRes = detailRequest.await()
+            val pagesRes = pagesRequest.await()
+            currentCoroutineContext().ensureActive()
+            detailRes.getOrNull()?.let { detail ->
+                detail.bookmarkId?.let { bookmarkStore.rememberPixivBookmark(illustId, it, detail.bookmarkPrivate) }
+            }
             _state.value = when {
                 detailRes.isSuccess && pagesRes.isSuccess -> _state.value.copy(
                     detail = detailRes.getOrThrow(),
@@ -137,15 +120,20 @@ class IllustDetailComponent(
                         ?: "load failed",
                 )
             }
-            // Fire-and-forget related loading
-            launch {
-                _state.value = _state.value.copy(loadingRelated = true)
-                val res = repo.related(illustId)
-                _state.value = _state.value.copy(
-                    loadingRelated = false,
-                    related = res.getOrNull().orEmpty(),
-                )
-            }
+            if (_state.value.error == null) loadRelated()
+        }
+    }
+
+    private fun loadRelated() {
+        relatedJob?.cancel()
+        relatedJob = scope.launch {
+            _state.value = _state.value.copy(loadingRelated = true, relatedError = null)
+            val result = repo.related(illustId)
+            currentCoroutineContext().ensureActive()
+            _state.value = result.fold(
+                onSuccess = { _state.value.copy(loadingRelated = false, related = it.distinctBy { item -> item.id }) },
+                onFailure = { _state.value.copy(loadingRelated = false, relatedError = it.message ?: "Не удалось загрузить похожие работы") },
+            )
         }
     }
 }

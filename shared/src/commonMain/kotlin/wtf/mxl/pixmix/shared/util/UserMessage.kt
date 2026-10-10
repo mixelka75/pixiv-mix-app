@@ -8,6 +8,8 @@ package wtf.mxl.pixmix.shared.util
 fun Throwable.userMessage(): String {
     val raw = (message ?: this::class.simpleName ?: "Unknown error").lowercase()
     return when {
+        "fail to fetch" in raw || "failed to fetch" in raw || "network request failed" in raw ->
+            "Не удалось подключиться. Проверьте интернет и настройки прокси."
         "unknownhost" in raw || "unable to resolve" in raw || "name or service not known" in raw ->
             "Нет соединения с сервером"
         "timeout" in raw || "timed out" in raw -> "Тайм-аут запроса"

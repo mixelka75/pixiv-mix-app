@@ -70,7 +70,9 @@ adb shell am start -n wtf.mxl.pixmix.debug/wtf.mxl.pixmix.MainActivity
 
 Таск `packageAppImage` отдаёт **директорию**, не настоящий `.AppImage`. CI оборачивает её в файл через `appimagetool`.
 
-Тестов пока нет.
+Регрессионные тесты: `./gradlew :shared:desktopTest`. Проверяются страницы выдачи, отмена запросов, сессии, cookie, лайки, закладки и загрузка файлов. Все запросы идут в локальный MockEngine, настоящий аккаунт не используется. Превью экранов для телефона и компьютера сохраняются в `shared/build/reports/ui-preview/`.
+
+Проверки TypeScript и безопасности прокси: `cd worker && npm test`.
 
 ---
 
@@ -97,7 +99,7 @@ adb shell am start -n wtf.mxl.pixmix.debug/wtf.mxl.pixmix.MainActivity
 | `ANDROID_KEYSTORE_PASSWORD` | Пароль keystore. |
 | `ANDROID_KEY_PASSWORD` | Пароль ключа. **Для PKCS12 (дефолт с JDK 9) обязан совпадать с паролем keystore** — `keytool` игнорирует `-keypass` при создании. |
 
-Если секретов нет, воркфлоу падает на debug APK, чтобы PR из форков всё равно собирались.
+Для release нужны все четыре параметра подписи. При отсутствии секретов сборка останавливается, вместо того чтобы незаметно подменять релиз debug- или неподписанным APK. Воркфлоу сверяет сертификат с опубликованным v0.4.2, проверяет сохранение `wtf.mxl.pixmix` и требует versionCode выше 10. Для локальной разработки используйте `assembleDebug`. При обновлении сохраняйте прежний release-ключ: смена ключа нарушит совместимость обновления Android.
 
 Сгенерировать новый keystore:
 ```bash

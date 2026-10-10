@@ -4,9 +4,13 @@ import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.essenty.backhandler.BackCallback
 import com.arkivanov.essenty.lifecycle.doOnDestroy
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +24,7 @@ import wtf.mxl.pixmix.shared.feature.actions.FeedActionsController
 import wtf.mxl.pixmix.shared.platform.ImageDownloader
 import wtf.mxl.pixmix.shared.prefs.FeedLayout
 import wtf.mxl.pixmix.shared.prefs.UserPrefs
+import wtf.mxl.pixmix.shared.util.runCoroutineCatching
 
 class BookmarksComponent(
     componentContext: ComponentContext,
@@ -33,6 +38,8 @@ class BookmarksComponent(
 
     val data: StateFlow<LocalBookmarksData> = store.state
     val layout: StateFlow<FeedLayout> = prefs.feedLayout
+
+    fun setLayout(layout: FeedLayout) = prefs.setFeedLayout(layout)
     val sort: StateFlow<wtf.mxl.pixmix.shared.prefs.BookmarkSort> = prefs.bookmarkSort
 
     fun setSort(s: wtf.mxl.pixmix.shared.prefs.BookmarkSort) = prefs.setBookmarkSort(s)
@@ -51,7 +58,11 @@ class BookmarksComponent(
         scope = scope,
     )
 
-    private val hydrating = mutableSetOf<String>()
+    data class HydrationState(val loading: Boolean = false, val error: String? = null)
+
+    private val _hydration = MutableStateFlow(HydrationState())
+    val hydration: StateFlow<HydrationState> = _hydration.asStateFlow()
+    private var hydrationJob: Job? = null
 
     /** Intercepts system back / swipe-back gesture so it pops out of the open folder
      *  instead of bubbling up to the StackNavigation (which would jump to Home tab
@@ -60,7 +71,16 @@ class BookmarksComponent(
 
     init {
         backHandler.register(folderBack)
-        lifecycle.doOnDestroy { scope.cancel() }
+        lifecycle.doOnDestroy {
+            backHandler.unregister(folderBack)
+            scope.cancel()
+        }
+        scope.launch {
+            store.state.collect { current ->
+                val selected = _selectedFolderId.value
+                if (selected != null && current.folders.none { it.id == selected }) back()
+            }
+        }
         hydrateMissing()
     }
 
@@ -70,14 +90,27 @@ class BookmarksComponent(
      * Bookmarks tab still renders covers and titles.
      */
     fun hydrateMissing() {
-        scope.launch {
-            val data = store.state.value
-            val missing = (data.items.keys - data.saved.keys) - hydrating
-            if (missing.isEmpty()) return@launch
-            hydrating += missing
+        if (hydrationJob?.isActive == true) return
+        val current = store.state.value
+        val missing = current.items.keys - current.saved.keys
+        if (missing.isEmpty()) {
+            _hydration.value = HydrationState()
+            return
+        }
+        _hydration.value = HydrationState(loading = true)
+        hydrationJob = scope.launch {
+            var firstError: String? = null
             try {
                 missing.forEach { id ->
-                    val res = illustRepo.detail(id)
+                    // The bookmark can be removed while an earlier request is pending.
+                    if (id !in store.state.value.items) return@forEach
+                    val res = runCoroutineCatching {
+                        illustRepo.detail(id).getOrThrow()
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if (res.isFailure && firstError == null) {
+                        firstError = res.exceptionOrNull()?.message ?: "Не удалось загрузить закладки"
+                    }
                     res.onSuccess { detail ->
                         store.cacheSnapshot(
                             IllustSummary(
@@ -96,13 +129,18 @@ class BookmarksComponent(
                         )
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                firstError = failure.message ?: "Не удалось загрузить закладки"
             } finally {
-                hydrating -= missing
+                _hydration.value = HydrationState(error = firstError)
             }
         }
     }
 
     fun openFolder(id: String) {
+        if (store.state.value.folders.none { it.id == id }) return
         _selectedFolderId.value = id
         folderBack.isEnabled = true
         hydrateMissing()
@@ -115,7 +153,7 @@ class BookmarksComponent(
     }
 
     fun deleteFolder(id: String) {
-        if (_selectedFolderId.value == id) _selectedFolderId.value = null
+        if (_selectedFolderId.value == id) back()
         store.deleteFolder(id)
     }
 

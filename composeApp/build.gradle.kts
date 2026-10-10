@@ -1,4 +1,10 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.TaskAction
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -65,8 +71,8 @@ android {
         applicationId = "wtf.mxl.pixmix"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "0.4.2"
+        versionCode = 11
+        versionName = "0.5.0"
     }
 
     signingConfigs {
@@ -117,14 +123,14 @@ compose.desktop {
             }
             targetFormats(*formats)
             packageName = "PixMix"
-            packageVersion = "0.3.3"
+            packageVersion = "0.5.0"
             linux {
                 iconFile.set(project.file("src/desktopMain/resources/icon.png"))
             }
             macOS {
                 iconFile.set(project.file("src/desktopMain/resources/icon.png"))
                 // jpackage rejects MAJOR=0 for .dmg; override only for macOS.
-                packageVersion = "1.0.0"
+                packageVersion = "1.5.0"
             }
             windows {
                 iconFile.set(project.file("src/desktopMain/resources/icon.png"))
@@ -132,3 +138,30 @@ compose.desktop {
         }
     }
 }
+
+// Keep task execution independent of the Gradle script for configuration-cache support.
+abstract class ValidateReleaseSigning : DefaultTask() {
+    @get:Input
+    abstract val missingVariables: ListProperty<String>
+
+    @get:Internal
+    abstract val keystoreFile: RegularFileProperty
+
+    @TaskAction
+    fun validate() {
+        val missing = missingVariables.get()
+        check(missing.isEmpty()) { "Release signing is required. Missing: ${missing.joinToString()}. Use the existing PixMix release key." }
+        check(keystoreFile.orNull?.asFile?.isFile == true) { "The configured release keystore does not exist." }
+    }
+}
+
+// An unsigned APK or a debug-key fallback cannot update the installed release.
+val validateReleaseSigning = tasks.register<ValidateReleaseSigning>("validateReleaseSigning") {
+    val required = listOf("ANDROID_KEYSTORE_FILE", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD")
+    missingVariables.set(required.filter { providers.environmentVariable(it).orNull.isNullOrBlank() })
+    providers.environmentVariable("ANDROID_KEYSTORE_FILE").orNull?.takeIf { it.isNotBlank() }?.let {
+        keystoreFile.set(file(it))
+    }
+}
+tasks.matching { it.name in setOf("assembleRelease", "bundleRelease", "packageRelease", "packageReleaseBundle") }
+    .configureEach { dependsOn(validateReleaseSigning) }

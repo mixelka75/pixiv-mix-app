@@ -19,7 +19,6 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -55,12 +54,11 @@ actual fun ZoomableImage(
                 }
             },
     ) {
-        AsyncImage(
-            model = url,
+        PixivImage(
+            url = url,
             contentDescription = contentDescription,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer(
+            modifier = Modifier.fillMaxSize(),
+            imageModifier = Modifier.graphicsLayer(
                     scaleX = scale,
                     scaleY = scale,
                     translationX = offset.x,

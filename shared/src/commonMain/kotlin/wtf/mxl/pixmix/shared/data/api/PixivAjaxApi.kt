@@ -9,6 +9,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.appendPathSegments
 import kotlinx.serialization.Serializable
 import wtf.mxl.pixmix.shared.network.csrf.CsrfTokenProvider
 import wtf.mxl.pixmix.shared.data.api.dto.AjaxEnvelope
@@ -99,7 +100,8 @@ class PixivAjaxApi(
         order: String = "date_d",
         mode: FeedMode = FeedMode.All,
     ): AjaxEnvelope<SearchArtworksBody> =
-        client.get("https://www.pixiv.net/ajax/search/artworks/$keyword") {
+        client.get("https://www.pixiv.net/ajax/search/artworks") {
+            url { appendPathSegments(keyword, encodeSlash = true) }
             parameter("word", keyword)
             parameter("order", order)
             parameter("mode", mode.wire)

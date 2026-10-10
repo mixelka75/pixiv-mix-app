@@ -1,8 +1,9 @@
 package wtf.mxl.pixmix.shared.feature.home
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,9 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,24 +26,20 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import wtf.mxl.pixmix.shared.data.api.FeedMode
+import wtf.mxl.pixmix.shared.ui.IllustCollection
+import wtf.mxl.pixmix.shared.ui.GalleryHeader
+import wtf.mxl.pixmix.shared.ui.GalleryLayoutToggle
 import wtf.mxl.pixmix.shared.prefs.FeedLayout
-import wtf.mxl.pixmix.shared.ui.ErrorState
 import wtf.mxl.pixmix.shared.ui.FeedActionsHost
-import wtf.mxl.pixmix.shared.ui.IllustFeed
-import wtf.mxl.pixmix.shared.ui.IllustGrid
-import wtf.mxl.pixmix.shared.ui.IllustGridSkeleton
-import wtf.mxl.pixmix.shared.ui.IllustTileFeed
-import wtf.mxl.pixmix.shared.ui.WIDE_FEED_BREAKPOINT
-import wtf.mxl.pixmix.shared.util.userMessage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(component: HomeComponent, modifier: Modifier = Modifier) {
     val state by component.state.collectAsState()
     val layout by component.layout.collectAsState()
+    val session by component.session.collectAsState()
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -51,6 +48,10 @@ fun HomeScreen(component: HomeComponent, modifier: Modifier = Modifier) {
                 onSelect = component::setMode,
                 onRefresh = component::refresh,
                 onLogout = component::logout,
+                onSignIn = component::signIn,
+                loggedIn = session != null,
+                layout = layout,
+                onLayoutChange = component::setLayout,
             )
         },
     ) { padding ->
@@ -60,56 +61,21 @@ fun HomeScreen(component: HomeComponent, modifier: Modifier = Modifier) {
                 onRefresh = component::refresh,
                 modifier = Modifier.fillMaxSize().padding(padding),
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    when {
-                        state.error != null && state.items.isEmpty() -> ErrorState(
-                            message = "Не удалось загрузить ленту:\n${userMessageOf(state.error)}",
-                            modifier = Modifier.align(Alignment.Center),
-                            onRetry = component::refresh,
-                        )
-                        state.items.isEmpty() && state.loading -> IllustGridSkeleton()
-                        else -> when (layout) {
-                            FeedLayout.Grid -> IllustGrid(
-                                items = state.items,
-                                onClick = component::openIllust,
-                                onEndReached = component::loadMore,
-                                actions = actions,
-                            )
-                            FeedLayout.Feed -> BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                if (maxWidth >= WIDE_FEED_BREAKPOINT) {
-                                    IllustTileFeed(
-                                        items = state.items,
-                                        onClick = component::openIllust,
-                                        onEndReached = component::loadMore,
-                                        actions = actions,
-                                    )
-                                } else {
-                                    IllustFeed(
-                                        items = state.items,
-                                        onClick = component::openIllust,
-                                        onEndReached = component::loadMore,
-                                        actions = actions,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (state.loading && state.items.isNotEmpty()) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(16.dp),
-                        )
-                    }
-                }
+                IllustCollection(
+                    items = state.items,
+                    layout = layout,
+                    loading = state.loading,
+                    error = state.error,
+                    emptyMessage = "Иллюстраций пока нет. Обновите ленту.",
+                    hasMore = !state.endReached,
+                    onClick = component::openIllust,
+                    onLoadMore = component::loadMore,
+                    onRetry = component::retryLoad,
+                    actions = actions,
+                )
             }
         }
     }
-}
-
-private fun userMessageOf(error: String?): String {
-    if (error.isNullOrBlank()) return "Неизвестная ошибка"
-    return runCatching { Throwable(error).userMessage() }.getOrDefault(error)
 }
 
 @Composable
@@ -118,39 +84,54 @@ private fun ModeBar(
     onSelect: (FeedMode) -> Unit,
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
+    onSignIn: () -> Unit,
+    loggedIn: Boolean,
+    layout: FeedLayout,
+    onLayoutChange: (FeedLayout) -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.background) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "PixMix",
-                modifier = Modifier.padding(end = 8.dp),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+        Column {
+            GalleryHeader(
+                title = "Для вас",
+                subtitle = "Найдите то, что вдохновляет",
+                actions = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onRefresh) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Обновить ленту")
+                        }
+                        if (loggedIn) {
+                            IconButton(onClick = onLogout) {
+                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Выйти из аккаунта")
+                            }
+                        } else {
+                            FilledTonalButton(onClick = onSignIn) { Text("Войти") }
+                        }
+                    }
+                },
             )
-            FeedMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = mode == current,
-                    onClick = { onSelect(mode) },
-                    label = { Text(mode.label()) },
-                )
-            }
-            Box(modifier = Modifier.weight(1f, fill = true))
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Filled.Refresh, contentDescription = "Обновить ленту")
-            }
-            IconButton(onClick = onLogout) {
-                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout")
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                ModeChips(current, onSelect, modifier = Modifier.weight(1f))
+                GalleryLayoutToggle(layout, onLayoutChange)
             }
         }
     }
 }
 
+@Composable
+private fun ModeChips(current: FeedMode, onSelect: (FeedMode) -> Unit, modifier: Modifier) {
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FeedMode.entries.forEach { mode ->
+            FilterChip(selected = mode == current, onClick = { onSelect(mode) }, label = { Text(mode.label()) })
+        }
+    }
+}
+
 private fun FeedMode.label(): String = when (this) {
-    FeedMode.Safe -> "Safe"
-    FeedMode.All -> "All"
-    FeedMode.R18 -> "R-18"
+    FeedMode.Safe -> "Без 18+"
+    FeedMode.All -> "Все"
+    FeedMode.R18 -> "18+"
 }

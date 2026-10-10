@@ -5,8 +5,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import wtf.mxl.pixmix.shared.data.local.LocalBookmarkStore
-import wtf.mxl.pixmix.shared.data.local.LocalBookmarksData
 import wtf.mxl.pixmix.shared.data.local.LocalLikeStore
 import wtf.mxl.pixmix.shared.data.repository.IllustRepository
 import wtf.mxl.pixmix.shared.domain.model.IllustSummary
@@ -17,6 +17,8 @@ import wtf.mxl.pixmix.shared.ui.download.DownloadScope
 import wtf.mxl.pixmix.shared.ui.download.DownloadSheetResult
 import wtf.mxl.pixmix.shared.util.toMasterPreviewUrl
 import wtf.mxl.pixmix.shared.util.toSmallSquareUrl
+import wtf.mxl.pixmix.shared.util.runCoroutineCatching
+import wtf.mxl.pixmix.shared.util.userMessage
 
 /**
  * One place where the feed/detail action callbacks become real work — pixiv API hits,
@@ -34,52 +36,53 @@ class FeedActionsController(
     private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     /** Short status messages — host can render these in a Snackbar. */
     val toasts: SharedFlow<String> = _toasts.asSharedFlow()
+    private val pendingLikes = mutableSetOf<String>()
+    private val pendingDownloads = mutableSetOf<String>()
 
     fun like(illustId: String) {
-        if (likeStore.isLiked(illustId)) return
-        likeStore.markLiked(illustId)
+        if (likeStore.isLiked(illustId) || !pendingLikes.add(illustId)) return
         scope.launch {
-            val res = repo.like(illustId)
-            res.onFailure { _toasts.tryEmit("Не удалось поставить лайк: ${it.message}") }
+            try {
+                runCoroutineCatching {
+                    check(repo.like(illustId).getOrThrow()) { "pixiv не подтвердил лайк" }
+                    likeStore.markLiked(illustId)
+                }.onFailure { _toasts.tryEmit("Не удалось поставить лайк: ${it.userMessage()}") }
+            } finally {
+                pendingLikes.remove(illustId)
+            }
         }
     }
 
     fun saveBookmark(
         illust: IllustSummary,
         result: BookmarkSheetResult,
-        snapshot: LocalBookmarksData,
     ) {
-        // 1) Persist new folders, build the resolved set of folder IDs.
-        val newIds = result.newFolderNames.map { bookmarkStore.createFolder(it).id }
-        val resolvedFolderIds = result.selectedFolderIds + newIds.toSet()
-
-        // 2) Persist the illust ↔ folders mapping (with the snapshot so the Bookmarks
-        //    tab can render the cover/title without re-hitting pixiv).
-        bookmarkStore.setFolders(illust.id, resolvedFolderIds, snapshot = illust)
-
-        // 3) Reconcile the pixiv bookmark.
-        val previousPixivId = snapshot.pixivBookmarkIds[illust.id]
-        scope.launch {
-            if (result.syncToPixiv) {
-                val tagNames = bookmarkStore.state.value.folders
-                    .filter { it.id in resolvedFolderIds }
-                    .map { it.name }
-                val res = repo.bookmark(illust.id, private = result.pixivPrivate, tags = tagNames)
-                res.onSuccess { newId ->
-                    bookmarkStore.rememberPixivBookmark(illust.id, newId)
-                }.onFailure {
-                    _toasts.tryEmit("Закладка на pixiv: ${it.message}")
-                }
-            } else if (previousPixivId != null) {
-                val res = repo.unbookmark(previousPixivId)
-                res.onSuccess { bookmarkStore.rememberPixivBookmark(illust.id, null) }
-                    .onFailure { _toasts.tryEmit("Не удалось снять закладку: ${it.message}") }
-            }
+        val localResult = runCatching {
+            val newIds = result.newFolderNames.filter { it.isNotBlank() }.map { bookmarkStore.createFolder(it).id }
+            val existingIds = bookmarkStore.state.value.folders.map { it.id }.toSet()
+            val resolved = result.selectedFolderIds.intersect(existingIds) + newIds
+            bookmarkStore.setFolders(illust.id, resolved, snapshot = illust)
+            resolved
         }
-
-        if (resolvedFolderIds.isEmpty()) {
-            // User cleared all folders → forget local state entirely.
-            bookmarkStore.removeFromAllFolders(illust.id)
+        val resolvedFolderIds = localResult.getOrElse {
+            _toasts.tryEmit("Не удалось сохранить коллекцию: ${it.userMessage()}")
+            return
+        }
+        scope.launch {
+            runCoroutineCatching {
+                bookmarkStore.pixivSyncMutex.withLock {
+                    val previousPixivId = bookmarkStore.pixivBookmarkId(illust.id)
+                    if (result.syncToPixiv) {
+                        val tagNames = bookmarkStore.state.value.folders
+                            .filter { it.id in resolvedFolderIds }.map { it.name }
+                        val newId = repo.bookmark(illust.id, private = result.pixivPrivate, tags = tagNames).getOrThrow()
+                        bookmarkStore.rememberPixivBookmark(illust.id, newId ?: previousPixivId, private = result.pixivPrivate)
+                    } else if (previousPixivId != null) {
+                        repo.unbookmark(previousPixivId).getOrThrow()
+                        bookmarkStore.rememberPixivBookmark(illust.id, null)
+                    }
+                }
+            }.onFailure { _toasts.tryEmit("Не удалось обновить закладку на pixiv: ${it.userMessage()}") }
         }
     }
 
@@ -88,43 +91,59 @@ class FeedActionsController(
         currentPageIndex: Int?,
         result: DownloadSheetResult,
     ) {
+        if (!pendingDownloads.add(illust.id)) return
         scope.launch {
-            val pages: List<Int> = when (result.scope) {
-                DownloadScope.OnlyCurrentPage -> listOf(currentPageIndex ?: 0)
-                DownloadScope.WholePost -> (0 until illust.pageCount.coerceAtLeast(1)).toList()
-            }
-            val urls: List<Pair<Int, String>> = when (result.quality) {
-                DownloadQuality.Original -> {
-                    // Original paths are not derivable from the thumbnail — must hit
-                    // /ajax/illust/{id}/pages.
-                    val pagesRes = repo.pages(illust.id)
-                    val real = pagesRes.getOrNull()
-                    if (real == null) {
-                        _toasts.tryEmit("Не удалось получить original-ссылки")
-                        return@launch
-                    }
-                    pages.mapNotNull { idx -> real.getOrNull(idx)?.let { idx to it.originalUrl } }
+            try {
+                val pages: List<Int> = when (result.scope) {
+                    DownloadScope.OnlyCurrentPage -> listOf((currentPageIndex ?: 0).coerceIn(0, illust.pageCount.coerceAtLeast(1) - 1))
+                    DownloadScope.WholePost -> (0 until illust.pageCount.coerceAtLeast(1)).toList()
                 }
-                DownloadQuality.Regular -> pages.map { idx ->
-                    idx to illust.thumbnailUrl.toMasterPreviewUrl(pageIndex = idx)
-                }
-                DownloadQuality.Square -> pages.map { idx ->
-                    idx to illust.thumbnailUrl.toSmallSquareUrl(pageIndex = idx)
-                }
-            }
 
-            _toasts.tryEmit("Скачиваю ${urls.size} стр.…")
-            var ok = 0
-            urls.forEach { (idx, url) ->
-                val ext = extOf(url)
-                val name = "${illust.id}_p${idx}.${ext}"
-                val res = downloader.saveImage(url, name)
-                if (res.isSuccess) ok++ else _toasts.tryEmit("p$idx: ${res.exceptionOrNull()?.message}")
+                val urls: List<Pair<Int, String>> = when (result.quality) {
+                    DownloadQuality.Original -> {
+                        // Original paths are not derivable from the thumbnail — must hit
+                        // /ajax/illust/{id}/pages.
+                        val pagesRes = repo.pages(illust.id)
+                        val real = pagesRes.getOrNull()
+                        if (real == null) {
+                            _toasts.tryEmit("Не удалось получить original-ссылки")
+                            return@launch
+                        }
+                        if (result.scope == DownloadScope.WholePost) real.mapIndexed { index, page -> index to page.originalUrl }
+                        else {
+                            val index = (currentPageIndex ?: 0).coerceIn(0, real.lastIndex)
+                            listOf(index to real[index].originalUrl)
+                        }
+                    }
+                    DownloadQuality.Regular -> pages.map { idx ->
+                        idx to illust.thumbnailUrl.toMasterPreviewUrl(pageIndex = idx)
+                    }
+                    DownloadQuality.Square -> pages.map { idx ->
+                        idx to illust.thumbnailUrl.toSmallSquareUrl(pageIndex = idx)
+                    }
+                }
+
+                if (urls.isEmpty()) {
+                    _toasts.tryEmit("У поста нет доступных страниц для скачивания")
+                    return@launch
+                }
+
+                _toasts.tryEmit("Скачиваю ${urls.size} стр.…")
+                var ok = 0
+                urls.forEach { (idx, url) ->
+                    val ext = extOf(url)
+                    val name = "${illust.id}_p${idx}.${ext}"
+                    val res = downloader.saveImage(url, name)
+                    if (res.isSuccess) ok++ else _toasts.tryEmit("p$idx: ${res.exceptionOrNull()?.message}")
+                }
+                _toasts.tryEmit("Готово: $ok из ${urls.size}")
+            } finally {
+                pendingDownloads.remove(illust.id)
             }
-            _toasts.tryEmit("Готово: $ok из ${urls.size}")
         }
     }
 
     private fun extOf(url: String): String =
-        url.substringAfterLast('.', "jpg").substringBefore('?').lowercase().take(4)
+        url.substringBefore('?').substringBefore('#').substringAfterLast('.', "jpg")
+            .lowercase().takeIf { it in setOf("jpg", "jpeg", "png", "webp", "gif") } ?: "jpg"
 }

@@ -17,13 +17,23 @@ private const val TTL_MS = 25 * 60 * 1000L
  *   <meta name="global-data" content='{...,"token":"<TOKEN>",...}'>
  * or, on legacy pages, as an input named `tt`. We try both.
  */
-class CsrfTokenProvider(private val client: HttpClient) {
+class CsrfTokenProvider(
+    private val client: HttpClient,
+    private val sessionKey: () -> String? = { null },
+) {
 
     private val mutex = Mutex()
     private var cached: String? = null
     private var cachedAtMs: Long = 0
+    private var cachedSession: String? = null
 
     suspend fun get(forceRefresh: Boolean = false): String? = mutex.withLock {
+        val session = sessionKey()
+        if (session != cachedSession) {
+            cached = null
+            cachedAtMs = 0
+            cachedSession = session
+        }
         val now = getTimeMillis()
         val current = cached
         if (!forceRefresh && current != null && now - cachedAtMs < TTL_MS) return current
@@ -31,16 +41,19 @@ class CsrfTokenProvider(private val client: HttpClient) {
         // runCoroutineCatching (vs runCatching) lets cancellation propagate — without
         // it, cancelling the coroutine while we're awaiting the home page would surface
         // as a stale cached token instead of a CancellationException.
+        cached = null
+        cachedAtMs = 0
         val html = runCoroutineCatching {
             client.get("https://${PixivHosts.WEB}/").bodyAsText()
-        }.getOrNull() ?: return current
+        }.getOrNull() ?: return null
 
+        if (sessionKey() != session) return null
         val token = extractToken(html)
         if (token != null) {
             cached = token
             cachedAtMs = now
         }
-        token ?: current
+        token
     }
 
     /** Suspend so the mutated state stays under the same mutex as [get] — without it
@@ -52,19 +65,22 @@ class CsrfTokenProvider(private val client: HttpClient) {
 }
 
 internal fun extractToken(html: String): String? {
-    val metaRegex = Regex(
-        "<meta[^>]+name=\"global-data\"[^>]+content=(['\"])(.*?)\\1",
-        RegexOption.DOT_MATCHES_ALL,
-    )
-    metaRegex.find(html)?.groupValues?.get(2)?.let { contentRaw ->
-        val unescaped = contentRaw
-            .replace("&quot;", "\"")
-            .replace("&amp;", "&")
-            .replace("&#x27;", "'")
-            .replace("&#39;", "'")
-        Regex("\"token\"\\s*:\\s*\"([^\"]+)\"").find(unescaped)?.groupValues?.get(1)?.let { return it }
+    val tags = Regex("<(meta|input)\\b[^>]*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    val attributes = Regex("([\\w:-]+)\\s*=\\s*(['\"])(.*?)\\2", RegexOption.DOT_MATCHES_ALL)
+    for (tag in tags.findAll(html)) {
+        val values = attributes.findAll(tag.value).associate { it.groupValues[1].lowercase() to it.groupValues[3] }
+        if (tag.groupValues[1].equals("meta", true) && values["name"] == "global-data") {
+            val content = values["content"]?.decodeHtmlAttribute() ?: continue
+            Regex("\"token\"\\s*:\\s*\"([^\"]+)\"").find(content)?.groupValues?.get(1)?.let { return it }
+        }
+        if (tag.groupValues[1].equals("input", true) && values["name"] == "tt") {
+            values["value"]?.decodeHtmlAttribute()?.takeIf { it.isNotBlank() }?.let { return it }
+        }
     }
-    Regex("<input[^>]+name=\"tt\"[^>]+value=\"([^\"]+)\"").find(html)
-        ?.groupValues?.get(1)?.let { return it }
     return null
 }
+
+private fun String.decodeHtmlAttribute(): String =
+    replace("&quot;", "\"").replace("&#34;", "\"")
+        .replace("&#x27;", "'").replace("&#39;", "'").replace("&apos;", "'")
+        .replace("&amp;", "&")

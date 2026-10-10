@@ -10,6 +10,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -59,6 +68,7 @@ fun BookmarkFolderSheet(
     folders: List<BookmarkFolder>,
     initiallySelected: Set<String>,
     initiallySyncedToPixiv: Boolean,
+    initiallyPrivate: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (BookmarkSheetResult) -> Unit,
 ) {
@@ -67,14 +77,18 @@ fun BookmarkFolderSheet(
     var newFolderName by remember { mutableStateOf("") }
     var pendingNewNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var syncToPixiv by remember { mutableStateOf(initiallySyncedToPixiv) }
-    var pixivPrivate by remember { mutableStateOf(false) }
+    var pixivPrivate by remember { mutableStateOf(initiallyPrivate) }
 
     fun addPendingName() {
         val trimmed = newFolderName.trim()
         if (trimmed.isEmpty()) return
-        if (folders.any { it.name.equals(trimmed, ignoreCase = true) } ||
-            pendingNewNames.any { it.equals(trimmed, ignoreCase = true) }
-        ) {
+        val existing = folders.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+        if (existing != null) {
+            selected = selected + existing.id
+            newFolderName = ""
+            return
+        }
+        if (pendingNewNames.any { it.equals(trimmed, ignoreCase = true) }) {
             newFolderName = ""
             return
         }
@@ -82,39 +96,44 @@ fun BookmarkFolderSheet(
         newFolderName = ""
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
                 .padding(bottom = 16.dp),
         ) {
             Text(
-                text = "Сохранить «${illust.title.ifBlank { "Untitled" }}»",
-                style = MaterialTheme.typography.titleMedium,
+                text = "В вашу коллекцию",
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
             )
-            Spacer(Modifier.height(12.dp))
+            Text(illust.title.ifBlank { "Без названия" }, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(20.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = newFolderName,
                     onValueChange = { newFolderName = it },
-                    placeholder = { Text("Новая папка") },
+                    label = { Text("Новая коллекция") },
+                    shape = RoundedCornerShape(16.dp),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { addPendingName() }),
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = ::addPendingName) {
-                    Icon(Icons.Filled.Add, contentDescription = "Добавить папку")
+                IconButton(onClick = ::addPendingName, enabled = newFolderName.isNotBlank()) {
+                    Icon(Icons.Filled.Add, contentDescription = "Создать коллекцию")
                 }
             }
 
             Spacer(Modifier.height(8.dp))
 
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(folders, key = { it.id }) { folder ->
@@ -128,7 +147,7 @@ fun BookmarkFolderSheet(
                 }
                 items(pendingNewNames, key = { "new:$it" }) { name ->
                     FolderRow(
-                        name = "$name  (новая)",
+                        name = "$name · новая",
                         checked = true,
                         onToggle = { on ->
                             if (!on) pendingNewNames = pendingNewNames - name
@@ -142,7 +161,7 @@ fun BookmarkFolderSheet(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                "Пока нет папок. Создайте первую сверху.",
+                                "Создайте первую коллекцию и соберите любимое вместе.",
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                             )
                         }
@@ -156,9 +175,9 @@ fun BookmarkFolderSheet(
                 Switch(checked = syncToPixiv, onCheckedChange = { syncToPixiv = it })
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Также отметить на pixiv", style = MaterialTheme.typography.bodyMedium)
+                    Text("Также сохранить на pixiv", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Имена папок попадут в pixiv как теги закладки",
+                        "Названия коллекций станут тегами закладки на pixiv",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     )
@@ -170,9 +189,9 @@ fun BookmarkFolderSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = !pixivPrivate, onClick = { pixivPrivate = false })
-                    Text("Public", modifier = Modifier.padding(end = 16.dp))
+                    Text("Открытая", modifier = Modifier.padding(end = 16.dp))
                     RadioButton(selected = pixivPrivate, onClick = { pixivPrivate = true })
-                    Text("Private")
+                    Text("Личная")
                 }
             }
 
@@ -183,15 +202,17 @@ fun BookmarkFolderSheet(
                 Spacer(Modifier.weight(1f))
                 Button(
                     onClick = {
+                        addPendingName()
                         onSave(
                             BookmarkSheetResult(
-                                selectedFolderIds = selected,
+                                selectedFolderIds = selected.intersect(folders.map { it.id }.toSet()),
                                 newFolderNames = pendingNewNames,
                                 syncToPixiv = syncToPixiv,
                                 pixivPrivate = pixivPrivate,
                             ),
                         )
                     },
+                    shape = RoundedCornerShape(16.dp),
                 ) { Text("Сохранить") }
             }
         }
@@ -201,10 +222,10 @@ fun BookmarkFolderSheet(
 @Composable
 private fun FolderRow(name: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = onToggle).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = onToggle)
+        Checkbox(checked = checked, onCheckedChange = null)
         Icon(
             Icons.Filled.Folder,
             contentDescription = null,

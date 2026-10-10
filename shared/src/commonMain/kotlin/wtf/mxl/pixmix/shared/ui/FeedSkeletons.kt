@@ -42,7 +42,7 @@ fun ShimmerBox(modifier: Modifier = Modifier) {
     )
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha)),
     )
 }
@@ -58,9 +58,9 @@ fun IllustGridSkeleton(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = minCellSize),
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        contentPadding = PaddingValues(2.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(12.dp),
     ) {
         items(placeholders, key = { it }) { _ ->
             ShimmerBox(

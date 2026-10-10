@@ -4,13 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -30,31 +30,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import wtf.mxl.pixmix.shared.data.local.BookmarkFolder
 import wtf.mxl.pixmix.shared.data.local.LocalBookmarksData
 import wtf.mxl.pixmix.shared.prefs.BookmarkSort
 import wtf.mxl.pixmix.shared.prefs.FeedLayout
 import wtf.mxl.pixmix.shared.ui.FeedActionsHost
-import wtf.mxl.pixmix.shared.ui.IllustFeed
-import wtf.mxl.pixmix.shared.ui.IllustGrid
-import wtf.mxl.pixmix.shared.ui.IllustTileFeed
+import wtf.mxl.pixmix.shared.ui.GalleryHeader
+import wtf.mxl.pixmix.shared.ui.GalleryLayoutToggle
+import wtf.mxl.pixmix.shared.ui.GalleryEmptyState
+import wtf.mxl.pixmix.shared.ui.IllustCollection
 import wtf.mxl.pixmix.shared.ui.PixivImage
-import wtf.mxl.pixmix.shared.ui.WIDE_FEED_BREAKPOINT
 import wtf.mxl.pixmix.shared.util.toMasterPreviewUrl
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,24 +71,29 @@ fun BookmarksScreen(component: BookmarksComponent, modifier: Modifier = Modifier
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
-                title = { Text(openFolder?.name ?: "Закладки") },
-                navigationIcon = {
+          Column {
+            GalleryHeader(
+                title = openFolder?.name ?: "Ваша коллекция",
+                subtitle = if (openFolder == null) "Любимые работы, собранные в папки"
+                    else "${artworkCount(data.itemsInFolder(openFolder.id))} в коллекции",
+                leading = {
                     if (openFolder != null) {
                         IconButton(onClick = { component.back() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад к папкам")
                         }
                     }
                 },
-                actions = {
-                    if (openFolder != null) {
-                        SortMenu(current = currentSort, onSelect = component::setSort)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
             )
+            if (openFolder != null) {
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Просмотр", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    GalleryLayoutToggle(layout, component::setLayout)
+                    SortMenu(current = currentSort, onSelect = component::setSort)
+                }
+            }
+          }
         },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -120,10 +125,9 @@ private fun FolderGrid(
 
     if (data.folders.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                "Здесь будут ваши папки. Откройте пост в ленте → закладка → Создать папку.",
-                modifier = Modifier.padding(32.dp),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            GalleryEmptyState(
+                message = "Соберите свою первую коллекцию. Нажмите закладку у понравившейся работы и создайте папку.",
+                icon = Icons.Filled.Folder,
             )
         }
         return
@@ -131,9 +135,9 @@ private fun FolderGrid(
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(160.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         items(data.folders, key = { it.id }) { folder ->
@@ -153,7 +157,7 @@ private fun FolderGrid(
             title = { Text("Удалить папку «${folder.name}»?") },
             text = {
                 Text(
-                    "Сами иллюстрации останутся. На pixiv ничего не меняется.",
+                    "Локальные закладки только в этой папке будут удалены. Иллюстрации в других папках и закладки на pixiv сохранятся.",
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 )
             },
@@ -182,22 +186,28 @@ private fun FolderCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
-            .padding(8.dp),
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .combinedClickable(
+                onClick = onClick,
+                onClickLabel = "Открыть папку",
+                onLongClick = onLongPress,
+                onLongClickLabel = "Удалить папку",
+                role = Role.Button,
+            )
+            .padding(10.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF222222)),
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.secondaryContainer),
         ) {
             if (cover != null) {
                 PixivImage(
                     url = cover,
-                    contentDescription = folder.name,
+                    contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                 )
@@ -205,8 +215,8 @@ private fun FolderCard(
                 Icon(
                     Icons.Filled.Folder,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.4f),
-                    modifier = Modifier.align(Alignment.Center),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.align(Alignment.Center).size(48.dp),
                 )
             }
         }
@@ -215,9 +225,9 @@ private fun FolderCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(folder.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(folder.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "$count постов",
+                    artworkCount(count),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 )
@@ -225,7 +235,7 @@ private fun FolderCard(
             IconButton(onClick = onLongPress, modifier = Modifier.padding(start = 4.dp)) {
                 Icon(
                     Icons.Filled.Delete,
-                    contentDescription = "Удалить папку",
+                    contentDescription = "Удалить папку «${folder.name}»",
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                 )
             }
@@ -251,38 +261,22 @@ private fun FolderContent(
             BookmarkSort.Name -> raw.sortedBy { it.title.lowercase() }
         }
     }
-    if (items.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                "В этой папке пока пусто.",
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            )
-        }
-        return
+    val hydration by component.hydration.collectAsState()
+    val hasMissing = remember(data, folder.id) {
+        data.items.any { (id, folders) -> folder.id in folders && id !in data.saved }
     }
     FeedActionsHost(controller = component.actions) { actions ->
-        when (layout) {
-            FeedLayout.Grid -> IllustGrid(
+        key(folder.id) {
+            IllustCollection(
                 items = items,
+                layout = layout,
                 onClick = component::openIllust,
-                onEndReached = null,
                 actions = actions,
+                loading = hasMissing && hydration.loading,
+                error = hydration.error.takeIf { hasMissing },
+                emptyMessage = "В этой папке пока пусто. Добавьте иллюстрацию кнопкой закладки в ленте.",
+                onRetry = component::hydrateMissing,
             )
-            FeedLayout.Feed -> BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                if (maxWidth >= WIDE_FEED_BREAKPOINT) {
-                    IllustTileFeed(
-                        items = items,
-                        onClick = component::openIllust,
-                        actions = actions,
-                    )
-                } else {
-                    IllustFeed(
-                        items = items,
-                        onClick = component::openIllust,
-                        actions = actions,
-                    )
-                }
-            }
         }
     }
 }
@@ -324,4 +318,14 @@ private fun LocalBookmarksData.firstCoverUrl(folderId: String): String? {
     val firstId = items.entries.firstOrNull { folderId in it.value }?.key ?: return null
     val saved = saved[firstId] ?: return null
     return saved.thumbnailUrl.toMasterPreviewUrl()
+}
+
+private fun artworkCount(count: Int): String {
+    val word = when {
+        count % 100 in 11..14 -> "работ"
+        count % 10 == 1 -> "работа"
+        count % 10 in 2..4 -> "работы"
+        else -> "работ"
+    }
+    return "$count $word"
 }

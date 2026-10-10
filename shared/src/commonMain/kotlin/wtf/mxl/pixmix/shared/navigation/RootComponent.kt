@@ -6,7 +6,7 @@ import com.arkivanov.decompose.router.stack.StackNavigation
 import com.arkivanov.decompose.router.stack.childStack
 import com.arkivanov.decompose.router.stack.pop
 import com.arkivanov.decompose.router.stack.popWhile
-import com.arkivanov.decompose.router.stack.push
+import com.arkivanov.decompose.router.stack.pushToFront
 import com.arkivanov.decompose.router.stack.replaceAll
 import com.arkivanov.decompose.value.Value
 import com.arkivanov.essenty.lifecycle.doOnDestroy
@@ -84,7 +84,7 @@ class RootComponent(
         lifecycle.doOnDestroy { scope.cancel() }
     }
 
-    private fun openIllust(id: String) = nav.push(Config.IllustDetail(id))
+    private fun openIllust(id: String) = nav.pushToFront(Config.IllustDetail(id))
 
     /** Pop everything above Main, switch to Search tab and submit the tag query. */
     private fun openTagSearch(tag: String) {
@@ -97,7 +97,11 @@ class RootComponent(
     }
 
     private fun createChild(config: Config, ctx: ComponentContext): Child = when (config) {
-        Config.Login -> Child.Login(LoginComponent(ctx, sessionStore, cookies))
+        Config.Login -> Child.Login(LoginComponent(ctx, sessionStore, cookies,
+            onContinueWithoutLogin = {
+                if (stack.value.backStack.any { it.configuration == Config.Main }) nav.pop()
+                else nav.replaceAll(Config.Main)
+            }))
 
         Config.Main -> Child.Main(
             MainTabsComponent(
@@ -116,6 +120,7 @@ class RootComponent(
                         illustRepo = illustRepo,
                         imageDownloader = imageDownloader,
                         onOpenIllust = ::openIllust,
+                        onOpenLogin = { nav.pushToFront(Config.Login) },
                     )
                 },
                 searchFactory = { c ->
@@ -168,7 +173,7 @@ class RootComponent(
                 likeStore = likeStore,
                 bookmarkStore = bookmarkStore,
                 imageDownloader = imageDownloader,
-                onOpenViewer = { id, idx -> nav.push(Config.IllustViewer(id, idx)) },
+                onOpenViewer = { id, idx -> nav.pushToFront(Config.IllustViewer(id, idx)) },
                 onOpenIllust = ::openIllust,
                 onOpenTagSearch = ::openTagSearch,
                 onBack = { nav.pop() },

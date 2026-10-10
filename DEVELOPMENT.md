@@ -70,7 +70,9 @@ adb shell am start -n wtf.mxl.pixmix.debug/wtf.mxl.pixmix.MainActivity
 
 The desktop `packageAppImage` task produces a directory, not a real `.AppImage`. The CI wraps it with `appimagetool` to make a single-file binary.
 
-There are no tests yet.
+Run `./gradlew :shared:desktopTest` for regression tests covering paging, cancellation, sessions, cookies, likes, bookmarks and downloads. Tests use an isolated mock transport and no real account. Screen previews are generated in `shared/build/reports/ui-preview/` for phone and desktop layouts.
+
+Run `cd worker && npm test` for the proxy's TypeScript checks and request-security tests.
 
 ---
 
@@ -97,7 +99,7 @@ The `android` job signs the release APK if these repository secrets are set:
 | `ANDROID_KEYSTORE_PASSWORD` | Store password. |
 | `ANDROID_KEY_PASSWORD` | Key password. **For PKCS12 keystores (default since JDK 9), this must equal the store password** — keytool ignores `-keypass` at creation time. |
 
-If the secrets are missing the workflow falls back to building a debug APK so PRs from forks still build.
+Release packaging requires all four signing variables. Missing signing secrets stop the release instead of silently substituting a debug or unsigned APK. The workflow checks the signing certificate against the published v0.4.2 certificate, preserves `wtf.mxl.pixmix`, and requires a versionCode above 10. Use `assembleDebug` for local development. Keep the existing release key when updating; generating a new key would break Android update compatibility.
 
 To generate a fresh keystore:
 ```bash

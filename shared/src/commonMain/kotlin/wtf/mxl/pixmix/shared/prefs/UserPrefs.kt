@@ -71,6 +71,14 @@ class UserPrefs(private val settings: Settings) {
         _proxy.value = _proxy.value.copy(token = trimmed)
     }
 
+    fun setProxyConfig(config: ProxyConfig) {
+        val normalized = config.copy(baseUrl = normalizeBaseUrl(config.baseUrl), token = config.token.trim())
+        settings.putString(KEY_PROXY_BASE, normalized.baseUrl)
+        settings.putString(KEY_PROXY_TOKEN, normalized.token)
+        settings.putBoolean(KEY_PROXY_ENABLED, normalized.enabled)
+        _proxy.value = normalized
+    }
+
     private fun loadLayout(): FeedLayout = runCatching {
         FeedLayout.valueOf(settings.getString(KEY_FEED_LAYOUT, FeedLayout.Grid.name))
     }.getOrDefault(FeedLayout.Grid)

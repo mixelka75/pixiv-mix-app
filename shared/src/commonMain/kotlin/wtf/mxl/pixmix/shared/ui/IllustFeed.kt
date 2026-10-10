@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
@@ -40,6 +41,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import wtf.mxl.pixmix.shared.domain.model.IllustSummary
@@ -71,7 +74,7 @@ fun IllustFeed(
         derivedStateOf {
             val visible = state.layoutInfo.visibleItemsInfo
             if (visible.isEmpty()) IntRange.EMPTY
-            else (visible.first().index - hiResRadius)..(visible.last().index + hiResRadius)
+            else (visible.minOf { it.index } - hiResRadius)..(visible.maxOf { it.index } + hiResRadius)
         }
     }
 
@@ -85,7 +88,7 @@ fun IllustFeed(
             if (visible.isEmpty()) IntRange.EMPTY
             // Extend further than the hi-res window so the disk cache is warmed by the
             // time the user scrolls these into the hi-res band.
-            else (visible.last().index + hiResRadius + 1)..(visible.last().index + hiResRadius + 10)
+            else (visible.maxOf { it.index } + hiResRadius + 1)..(visible.maxOf { it.index } + hiResRadius + 10)
         }
     }
     // Skipped entirely on web — the prefetch fires more requests than Coil's
@@ -94,7 +97,7 @@ fun IllustFeed(
     // wasm main thread with decode work. On Android/Desktop the disk cache and
     // OkHttp dedup absorb the cost.
     if (FEED_PREFETCH_ENABLED) {
-        LaunchedEffect(prefetchRange) {
+        LaunchedEffect(prefetchRange, items) {
             prefetchRange.forEach { idx ->
                 if (idx in items.indices) {
                     val url = items[idx].thumbnailUrl.toMasterPreviewUrl()
@@ -104,10 +107,8 @@ fun IllustFeed(
         }
     }
 
-    // Each card is sized to fit the viewport: image takes the remaining height after the
-    // author row, with ContentScale.Fit so the whole post is visible without scrolling
-    // through one image. On wide screens, cap card width so images don't blow up across
-    // a monitor (image is letterboxed inside).
+    // Keep the source aspect ratio, capped at the viewport height so portrait work
+    // stays fully visible and landscape work leaves room for the following card.
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
         contentAlignment = androidx.compose.ui.Alignment.TopCenter,
@@ -144,16 +145,24 @@ private fun FeedCard(
 ) {
     val pagerState = if (illust.pageCount > 1)
         rememberPagerState(pageCount = { illust.pageCount }) else null
-    Column(
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+      val ratio = if (illust.width > 0 && illust.height > 0) {
+          (illust.width.toFloat() / illust.height).coerceIn(0.3f, 3f)
+      } else 1f
+      val imageHeight = ((maxWidth - 24.dp).coerceAtLeast(1.dp) / ratio)
+          .coerceAtMost((cardHeight - 84.dp).coerceAtLeast(120.dp))
+      Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(cardHeight),
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .clickable(onClick = onClick),
+                .height(imageHeight)
+                .clickable(onClickLabel = "Открыть иллюстрацию", role = Role.Button, onClick = onClick),
         ) {
             FeedImageBlock(
                 illust = illust,
@@ -164,13 +173,13 @@ private fun FeedCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable(onClick = onClick),
@@ -187,16 +196,18 @@ private fun FeedCard(
                 modifier = Modifier.weight(1f).clickable(onClick = onClick),
             ) {
                 Text(
-                    illust.title.ifBlank { "Untitled" },
+                    illust.title.ifBlank { "Без названия" },
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     illust.author.name,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             FeedCardActions(
@@ -205,6 +216,7 @@ private fun FeedCard(
                 currentPageIndex = pagerState?.currentPage,
             )
         }
+      }
     }
 }
 
@@ -244,6 +256,7 @@ private fun FeedImageBlock(
                 )
             }
             Badges(illust = illust, modifier = Modifier.fillMaxSize())
+            ImagePagerControls(pagerState)
             Surface(
                 color = Color(0xCC000000),
                 modifier = Modifier
@@ -293,17 +306,18 @@ fun InfiniteScrollEffect(
     threshold: Int = 4,
     onEndReached: () -> Unit,
 ) {
-    val shouldLoadMore by remember(state) {
+    val currentOnEndReached by rememberUpdatedState(onEndReached)
+    val shouldLoadMore by remember(state, threshold) {
         derivedStateOf {
             val total = state.layoutInfo.totalItemsCount
             if (total == 0) return@derivedStateOf false
-            val lastVisible = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val lastVisible = state.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: return@derivedStateOf false
             lastVisible >= total - 1 - threshold
         }
     }
-    LaunchedEffect(state) {
-        snapshotFlow { shouldLoadMore }
+    LaunchedEffect(state, threshold) {
+        snapshotFlow { shouldLoadMore to state.layoutInfo.totalItemsCount }
             .distinctUntilChanged()
-            .collect { if (it) onEndReached() }
+            .collect { (nearEnd, _) -> if (nearEnd) currentOnEndReached() }
     }
 }

@@ -25,6 +25,7 @@ import wtf.mxl.pixmix.shared.network.cookies.PersistentCookiesStorage
 import wtf.mxl.pixmix.shared.platform.ImageDownloader
 import wtf.mxl.pixmix.shared.prefs.FeedLayout
 import wtf.mxl.pixmix.shared.prefs.UserPrefs
+import wtf.mxl.pixmix.shared.util.mergeUniqueIllusts
 
 class HomeComponent(
     componentContext: ComponentContext,
@@ -37,6 +38,7 @@ class HomeComponent(
     illustRepo: IllustRepository,
     imageDownloader: ImageDownloader,
     private val onOpenIllust: (String) -> Unit,
+    private val onOpenLogin: () -> Unit = {},
 ) : ComponentContext by componentContext {
 
     data class State(
@@ -44,6 +46,7 @@ class HomeComponent(
         val items: List<IllustSummary> = emptyList(),
         val loading: Boolean = false,
         val error: String? = null,
+        val endReached: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -51,8 +54,13 @@ class HomeComponent(
 
     val layout: StateFlow<FeedLayout> = prefs.feedLayout
 
+    fun setLayout(layout: FeedLayout) = prefs.setFeedLayout(layout)
+    val session = sessionStore.session
+    fun signIn() = onOpenLogin()
+
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var loadJob: Job? = null
+    private var failedReset: Boolean = true
 
     val actions: FeedActionsController = FeedActionsController(
         likeStore = likeStore,
@@ -71,16 +79,22 @@ class HomeComponent(
 
     fun setMode(mode: FeedMode) {
         if (mode == _state.value.mode) return
-        _state.value = _state.value.copy(mode = mode, items = emptyList())
+        _state.value = _state.value.copy(mode = mode, items = emptyList(), endReached = false)
         load(reset = true)
     }
 
     fun loadMore() {
-        if (_state.value.loading) return
+        val s = _state.value
+        if (s.loading || s.error != null || s.endReached) return
         load(reset = false)
     }
 
     fun refresh() = load(reset = true)
+
+    fun retryLoad() {
+        if (_state.value.loading || _state.value.error == null) return
+        load(reset = failedReset)
+    }
 
     fun logout() {
         // Order matters: clear cookies *before* sessionStore.clear() — sessionStore.clear()
@@ -93,10 +107,11 @@ class HomeComponent(
     }
 
     private fun load(reset: Boolean) {
+        val current = _state.value
         loadJob?.cancel()
+        failedReset = reset
+        _state.value = current.copy(loading = true, error = null)
         loadJob = scope.launch {
-            val current = _state.value
-            _state.value = current.copy(loading = true, error = null)
             val result = discovery.discover(current.mode)
             // If a setMode/refresh fired during the suspend, abort instead of stomping
             // the new state with old-mode results.
@@ -104,18 +119,12 @@ class HomeComponent(
             if (_state.value.mode != current.mode) return@launch
             _state.value = result.fold(
                 onSuccess = { fresh ->
-                    val merged = if (reset) fresh else mergeUnique(current.items, fresh)
-                    _state.value.copy(items = merged, loading = false)
+                    val merged = mergeUniqueIllusts(if (reset) emptyList() else current.items, fresh)
+                    _state.value.copy(items = merged, loading = false, endReached = fresh.isEmpty())
                 },
                 onFailure = { _state.value.copy(error = it.message ?: "unknown error", loading = false) },
             )
         }
     }
 
-    private fun mergeUnique(existing: List<IllustSummary>, fresh: List<IllustSummary>): List<IllustSummary> {
-        if (existing.isEmpty()) return fresh
-        val seen = existing.mapTo(HashSet(existing.size)) { it.id }
-        val newOnes = fresh.filter { seen.add(it.id) }
-        return existing + newOnes
-    }
 }

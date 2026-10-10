@@ -18,18 +18,30 @@ class SessionStore(private val storage: SecureStorage) {
     fun isLoggedIn(): Boolean = _session.value != null
 
     fun save(phpSessId: String, userId: String?) {
+        require(parseSession(phpSessId) != null) { "Invalid PHPSESSID format" }
         storage.putString(KEY_PHPSESSID, phpSessId)
-        if (userId != null) storage.putString(KEY_USER_ID, userId)
+        if (userId != null) storage.putString(KEY_USER_ID, userId) else storage.remove(KEY_USER_ID)
         _session.value = Session(phpSessId, userId)
     }
 
     fun clear() {
-        storage.clear()
+        storage.remove(KEY_PHPSESSID)
+        storage.remove(KEY_USER_ID)
         _session.value = null
     }
 
     private fun load(): Session? {
-        val phpSessId = storage.getString(KEY_PHPSESSID) ?: return null
-        return Session(phpSessId, storage.getString(KEY_USER_ID))
+        val phpSessId = runCatching { storage.getString(KEY_PHPSESSID) }.getOrNull() ?: return null
+        if (parseSession(phpSessId) == null) return null
+        return Session(phpSessId, runCatching { storage.getString(KEY_USER_ID) }.getOrNull())
     }
+}
+
+/** Reject empty IDs/suffixes and delimiters that could turn into extra Cookie headers. */
+internal fun parseSession(value: String): Session? {
+    if (value.length > 4096 || value.any { it <= ' ' || it >= '\u007f' || it in ",;\\\"" }) return null
+    if ('_' !in value || value.substringAfter('_').isEmpty()) return null
+    val userId = value.substringBefore('_')
+    if (!userId.all { it in '0'..'9' } || (userId.toLongOrNull() ?: 0L) <= 0L) return null
+    return Session(value, userId)
 }

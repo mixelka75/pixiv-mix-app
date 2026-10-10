@@ -6,6 +6,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.readBytes
 import io.ktor.http.isSuccess
 import kotlinx.browser.document
+import kotlinx.browser.window
 import org.w3c.dom.HTMLAnchorElement
 import org.w3c.files.Blob
 import org.w3c.files.BlobPropertyBag
@@ -26,8 +27,9 @@ actual class ImageDownloader(
                 error("download failed: HTTP ${response.status.value}")
             }
             val bytes = response.readBytes()
-            triggerBrowserDownload(bytes, suggestedFilename)
-            "Downloads/$suggestedFilename"
+            val filename = safeDownloadFilename(suggestedFilename)
+            triggerBrowserDownload(bytes, filename)
+            "Downloads/$filename"
         }
 }
 
@@ -44,7 +46,8 @@ private fun triggerBrowserDownload(bytes: ByteArray, filename: String) {
     document.body?.appendChild(anchor)
     anchor.click()
     anchor.remove()
-    revokeObjectUrl(href)
+    // Let the browser consume the Blob before releasing its URL.
+    window.setTimeout({ revokeObjectUrl(href); null }, 60_000)
 }
 
 @JsFun("(arr) => URL.createObjectURL(arr)")

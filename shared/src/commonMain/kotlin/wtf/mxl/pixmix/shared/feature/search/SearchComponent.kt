@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,11 +24,12 @@ import wtf.mxl.pixmix.shared.feature.actions.FeedActionsController
 import wtf.mxl.pixmix.shared.platform.ImageDownloader
 import wtf.mxl.pixmix.shared.prefs.FeedLayout
 import wtf.mxl.pixmix.shared.prefs.UserPrefs
+import wtf.mxl.pixmix.shared.util.mergeUniqueIllusts
 
 class SearchComponent(
     componentContext: ComponentContext,
     private val repo: SearchRepository,
-    prefs: UserPrefs,
+    private val prefs: UserPrefs,
     likeStore: LocalLikeStore,
     bookmarkStore: LocalBookmarkStore,
     illustRepo: IllustRepository,
@@ -37,14 +39,18 @@ class SearchComponent(
 
     val layout: StateFlow<FeedLayout> = prefs.feedLayout
 
+    fun setLayout(layout: FeedLayout) = prefs.setFeedLayout(layout)
+
 
     data class State(
         val query: String = "",
-        val mode: FeedMode = FeedMode.All,
+        val mode: FeedMode = FeedMode.Safe,
         val items: List<IllustSummary> = emptyList(),
         val loading: Boolean = false,
         val error: String? = null,
-        val page: Int = 1,
+        /** Last successfully loaded page; zero until the first request succeeds. */
+        val page: Int = 0,
+        val endReached: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -53,6 +59,8 @@ class SearchComponent(
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var searchJob: Job? = null
     private var debounceJob: Job? = null
+    private var nextPage: Int? = null
+    private var failedReset: Boolean = true
 
     val actions: FeedActionsController = FeedActionsController(
         likeStore = likeStore,
@@ -67,14 +75,22 @@ class SearchComponent(
     }
 
     fun setQuery(q: String) {
-        _state.value = _state.value.copy(query = q)
-        // Debounced submit — wait 350ms after the last keystroke before firing the
-        // network call. submit() also cancels searchJob so an in-flight request from
-        // a previous query won't race with this one.
+        if (q == _state.value.query) return
         debounceJob?.cancel()
+        searchJob?.cancel()
+        nextPage = null
+        _state.value = _state.value.copy(
+            query = q,
+            items = emptyList(),
+            loading = q.isNotBlank(),
+            error = null,
+            page = 0,
+            endReached = false,
+        )
         if (q.isBlank()) return
         debounceJob = scope.launch {
             delay(350)
+            debounceJob = null
             submit()
         }
     }
@@ -82,46 +98,64 @@ class SearchComponent(
     fun clearQuery() {
         debounceJob?.cancel()
         searchJob?.cancel()
-        _state.value = _state.value.copy(query = "", items = emptyList(), error = null, page = 1)
+        nextPage = null
+        _state.value = _state.value.copy(
+            query = "", items = emptyList(), loading = false, error = null, page = 0, endReached = false,
+        )
     }
 
     fun setMode(m: FeedMode) {
-        _state.value = _state.value.copy(mode = m)
+        if (m == _state.value.mode) return
+        debounceJob?.cancel()
+        searchJob?.cancel()
+        nextPage = null
+        _state.value = _state.value.copy(
+            mode = m, items = emptyList(), loading = false, error = null, page = 0, endReached = false,
+        )
         if (_state.value.query.isNotBlank()) submit()
     }
 
     fun submit() {
-        val s = _state.value
-        if (s.query.isBlank()) return
-        searchJob?.cancel()
-        searchJob = scope.launch {
-            _state.value = s.copy(loading = true, error = null, items = emptyList(), page = 1)
-            val res = repo.searchArtworks(s.query.trim(), page = 1, mode = s.mode)
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            // Abort if a new query was submitted while we were waiting for the old one.
-            if (_state.value.query != s.query || _state.value.mode != s.mode) return@launch
-            _state.value = res.fold(
-                onSuccess = { _state.value.copy(items = it, loading = false) },
-                onFailure = { _state.value.copy(error = it.message, loading = false) },
-            )
-        }
+        debounceJob?.cancel()
+        debounceJob = null
+        if (_state.value.query.isBlank()) return
+        load(reset = true)
     }
 
     fun loadMore() {
         val s = _state.value
-        if (s.loading || s.query.isBlank()) return
-        // Track loadMore in the same searchJob so submit() cancels it — without this
-        // an in-flight loadMore can resume after submit() reset items and append page-2
-        // results onto the new (empty) state, breaking pagination.
+        if (s.loading || s.query.isBlank() || s.error != null || s.endReached || s.page == 0) return
+        load(reset = false)
+    }
+
+    fun retryLoad() {
+        if (_state.value.loading) return
+        if (_state.value.error == null) return
+        load(reset = failedReset)
+    }
+
+    private fun load(reset: Boolean) {
+        val s = _state.value
+        if (s.query.isBlank()) return
+        val page = if (reset) 1 else nextPage ?: return
         searchJob?.cancel()
+        failedReset = reset
+        _state.value = s.copy(loading = true, error = null)
         searchJob = scope.launch {
-            _state.value = s.copy(loading = true)
-            val res = repo.searchArtworks(s.query.trim(), page = s.page + 1, mode = s.mode)
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val res = repo.searchPage(s.query.trim(), page = page, mode = s.mode)
+            currentCoroutineContext().ensureActive()
             if (_state.value.query != s.query || _state.value.mode != s.mode) return@launch
             _state.value = res.fold(
-                onSuccess = { _state.value.copy(items = s.items + it, loading = false, page = s.page + 1) },
-                onFailure = { _state.value.copy(loading = false, error = it.message) },
+                onSuccess = { fresh ->
+                    nextPage = fresh.nextPage
+                    _state.value.copy(
+                        items = mergeUniqueIllusts(if (reset) emptyList() else s.items, fresh.items),
+                        loading = false,
+                        page = page,
+                        endReached = fresh.nextPage == null,
+                    )
+                },
+                onFailure = { _state.value.copy(loading = false, error = it.message ?: "search failed") },
             )
         }
     }

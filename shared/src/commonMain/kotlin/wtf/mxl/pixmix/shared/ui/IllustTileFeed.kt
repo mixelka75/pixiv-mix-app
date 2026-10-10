@@ -3,6 +3,7 @@ package wtf.mxl.pixmix.shared.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,13 +27,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -67,7 +72,7 @@ fun IllustTileFeed(
         derivedStateOf {
             val visible = state.layoutInfo.visibleItemsInfo
             if (visible.isEmpty()) IntRange.EMPTY
-            else (visible.first().index - hiResRadius)..(visible.last().index + hiResRadius)
+            else (visible.minOf { it.index } - hiResRadius)..(visible.maxOf { it.index } + hiResRadius)
         }
     }
 
@@ -77,13 +82,13 @@ fun IllustTileFeed(
         derivedStateOf {
             val visible = state.layoutInfo.visibleItemsInfo
             if (visible.isEmpty()) IntRange.EMPTY
-            else (visible.last().index + hiResRadius + 1)..(visible.last().index + hiResRadius + 9)
+            else (visible.maxOf { it.index } + hiResRadius + 1)..(visible.maxOf { it.index } + hiResRadius + 9)
         }
     }
     // Web disables prefetch entirely (see FeedTuning); on Android/Desktop the
     // disk cache and OkHttp dedup absorb the request cost.
     if (FEED_PREFETCH_ENABLED) {
-        LaunchedEffect(prefetchRange) {
+        LaunchedEffect(prefetchRange, items) {
             prefetchRange.forEach { idx ->
                 if (idx in items.indices) {
                     val url = items[idx].thumbnailUrl.toMasterPreviewUrl()
@@ -93,21 +98,23 @@ fun IllustTileFeed(
         }
     }
 
-    val sidePad = 12.dp
-    val gutter = 6.dp
+    val direction = LocalLayoutDirection.current
+    val sidePadding = contentPadding.calculateLeftPadding(direction) + contentPadding.calculateRightPadding(direction)
+    val gutter = 12.dp
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val columnsCount = ((maxWidth - sidePad * 2 + gutter) / (TILE_MIN_WIDTH + gutter))
+        val usableWidth = (maxWidth - sidePadding).coerceAtLeast(1.dp)
+        val columnsCount = ((usableWidth + gutter) / (TILE_MIN_WIDTH + gutter))
             .toInt().coerceAtLeast(1)
         // Width of a single tile column (in dp). Used to compute deterministic tile heights
         // so the staggered grid never leaves vertical gaps mid-column.
-        val tileWidth = (maxWidth - sidePad * 2 - gutter * (columnsCount - 1)) / columnsCount
+        val tileWidth = ((usableWidth - gutter * (columnsCount - 1)) / columnsCount).coerceAtLeast(1.dp)
 
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Fixed(columnsCount),
             modifier = Modifier.fillMaxSize(),
             state = state,
-            contentPadding = PaddingValues(horizontal = sidePad, vertical = 0.dp),
+            contentPadding = contentPadding,
             verticalItemSpacing = gutter,
             horizontalArrangement = Arrangement.spacedBy(gutter),
         ) {
@@ -143,18 +150,19 @@ private fun Tile(
     val tileHeight = tileWidth / ratio
     val tileMod = Modifier
         .fillMaxWidth()
-        .height(tileHeight)
-        .background(MaterialTheme.colorScheme.background)
-        .clickable(onClick = onClick)
+        .clip(RoundedCornerShape(18.dp))
+        .background(MaterialTheme.colorScheme.surface)
+        .clickable(onClickLabel = "Открыть иллюстрацию", role = Role.Button, onClick = onClick)
 
     val pagerState = if (illust.pageCount > 1)
         rememberPagerState(pageCount = { illust.pageCount }) else null
-    Box(modifier = tileMod) {
+    Column(modifier = tileMod) {
+      Box(modifier = Modifier.fillMaxWidth().height(tileHeight)) {
         if (pagerState == null) {
             LayeredPixivImage(
                 placeholderUrl = illust.thumbnailUrl.toSmallSquareUrl(),
                 fullUrl = illust.thumbnailUrl.toMasterPreviewUrl(),
-                contentDescription = illust.title,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 loadFullRes = loadFullRes,
                 showLoadingBadge = false,
@@ -164,7 +172,7 @@ private fun Tile(
                 LayeredPixivImage(
                     placeholderUrl = illust.thumbnailUrl.toSmallSquareUrl(i),
                     fullUrl = illust.thumbnailUrl.toMasterPreviewUrl(pageIndex = i),
-                    contentDescription = illust.title,
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
                     loadFullRes = loadFullRes && i == pagerState.currentPage,
                     showLoadingBadge = false,
@@ -172,6 +180,7 @@ private fun Tile(
             }
         }
         TileBadges(illust = illust, modifier = Modifier.fillMaxSize())
+        if (pagerState != null) ImagePagerControls(pagerState)
         if (pagerState != null) {
             Surface(
                 color = Color(0xCC000000),
@@ -192,6 +201,13 @@ private fun Tile(
             currentPageIndex = pagerState?.currentPage,
             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
         )
+      }
+      Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(illust.title.ifBlank { "Без названия" }, style = MaterialTheme.typography.titleSmall,
+              maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(illust.author.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
     }
 }
 
@@ -226,17 +242,18 @@ private fun StaggeredInfiniteScrollEffect(
     threshold: Int,
     onEndReached: () -> Unit,
 ) {
-    val shouldLoadMore by remember(state) {
+    val currentOnEndReached by rememberUpdatedState(onEndReached)
+    val shouldLoadMore by remember(state, threshold) {
         derivedStateOf {
             val total = state.layoutInfo.totalItemsCount
             if (total == 0) return@derivedStateOf false
-            val lastVisible = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val lastVisible = state.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: return@derivedStateOf false
             lastVisible >= total - 1 - threshold
         }
     }
-    LaunchedEffect(state) {
-        snapshotFlow { shouldLoadMore }
+    LaunchedEffect(state, threshold) {
+        snapshotFlow { shouldLoadMore to state.layoutInfo.totalItemsCount }
             .distinctUntilChanged()
-            .collect { if (it) onEndReached() }
+            .collect { (nearEnd, _) -> if (nearEnd) currentOnEndReached() }
     }
 }

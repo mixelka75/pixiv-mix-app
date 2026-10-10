@@ -12,20 +12,12 @@ import org.w3c.dom.set
  */
 class SecureStorageWeb : SecureStorage {
 
-    override fun getString(key: String): String? = localStorage[ns(key)]
+    override fun getString(key: String): String? = runCatching { localStorage[ns(key)] }.getOrNull()
 
     override fun putString(key: String, value: String) {
-        // Browsers throw QuotaExceededError once localStorage hits its 5 MB cap.
-        // PersistentCookiesStorage rewrites the full cookies blob on every Set-Cookie,
-        // and pixiv rotates `__cf_bm` etc. continuously — uncaught, this would crash
-        // the wasm root and the user would see a blank page.
-        try {
-            localStorage[ns(key)] = value
-        } catch (_: Throwable) {
-            // Drop our keys to make room and try once more. If it still fails, give up.
-            clear()
-            try { localStorage[ns(key)] = value } catch (_: Throwable) { /* swallow */ }
-        }
+        // Quota/storage failures preserve existing session keys. The caller can
+        // report an unavailable persistent store or continue using memory.
+        localStorage[ns(key)] = value
     }
 
     override fun remove(key: String) {

@@ -1,6 +1,18 @@
 package wtf.mxl.pixmix.shared.data.api.dto
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * `ranking.php?format=json` returns a flat object (not the standard ajax envelope).
@@ -8,16 +20,54 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class RankingResponse(
     val contents: List<RankingItem> = emptyList(),
+    val error: Boolean = false,
+    val message: String = "",
     val mode: String = "",
     val content: String = "",
     val page: Int = 1,
-    val prev: Boolean = false,
+    @Serializable(with = RankingPageNumberSerializer::class)
+    val prev: Int? = null,
+    @Serializable(with = RankingPageNumberSerializer::class)
     val next: Int? = null,
     val date: String = "",
+    @Serializable(with = RankingDateSerializer::class)
     val prev_date: String? = null,
+    @Serializable(with = RankingDateSerializer::class)
     val next_date: String? = null,
     val rank_total: Int = 0,
 )
+
+/** Ranking uses a page number for a link and `false` when that link is absent. */
+internal object RankingPageNumberSerializer : KSerializer<Int?> {
+    override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): Int? {
+        val value = (decoder as JsonDecoder).decodeJsonElement()
+        if (value == JsonNull || value == JsonPrimitive(false)) return null
+        return value.jsonPrimitive.intOrNull
+            ?: throw SerializationException("Expected a ranking page number or false")
+    }
+
+    override fun serialize(encoder: Encoder, value: Int?) {
+        (encoder as JsonEncoder).encodeJsonElement(value?.let(::JsonPrimitive) ?: JsonNull)
+    }
+}
+
+internal object RankingDateSerializer : KSerializer<String?> {
+    override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): String? {
+        val value = (decoder as JsonDecoder).decodeJsonElement()
+        if (value == JsonNull || value == JsonPrimitive(false)) return null
+        val primitive = value.jsonPrimitive
+        if (!primitive.isString) throw SerializationException("Expected a ranking date or false")
+        return primitive.content
+    }
+
+    override fun serialize(encoder: Encoder, value: String?) {
+        (encoder as JsonEncoder).encodeJsonElement(value?.let(::JsonPrimitive) ?: JsonNull)
+    }
+}
 
 @Serializable
 data class RankingItem(
