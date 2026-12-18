@@ -106,6 +106,7 @@ class IllustDetailComponent(
             val pagesRes = pagesRequest.await()
             currentCoroutineContext().ensureActive()
             detailRes.getOrNull()?.let { detail ->
+                if (detail.isLiked) actions.likeStore.markLiked(illustId)
                 detail.bookmarkId?.let { bookmarkStore.rememberPixivBookmark(illustId, it, detail.bookmarkPrivate) }
             }
             _state.value = when {

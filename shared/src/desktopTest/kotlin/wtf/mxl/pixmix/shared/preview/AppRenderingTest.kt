@@ -59,6 +59,10 @@ import wtf.mxl.pixmix.shared.data.repository.IllustRepository
 import wtf.mxl.pixmix.shared.data.repository.RankingRepository
 import wtf.mxl.pixmix.shared.data.repository.SearchRepository
 import wtf.mxl.pixmix.shared.data.toDomain
+import wtf.mxl.pixmix.shared.data.api.BookmarksBody
+import wtf.mxl.pixmix.shared.data.api.dto.BookmarkData
+import wtf.mxl.pixmix.shared.data.api.dto.RankingItem
+import wtf.mxl.pixmix.shared.data.api.dto.RankingResponse
 import wtf.mxl.pixmix.shared.feature.main.Tab
 import wtf.mxl.pixmix.shared.navigation.RootComponent
 import wtf.mxl.pixmix.shared.network.cookies.PersistentCookiesStorage
@@ -139,6 +143,11 @@ class AppRenderingTest {
                     capture("$label-search-empty", width, height, dispatcher) { RootContent(fixture.root) }
                     main.select(Tab.Bookmarks)
                     capture("$label-bookmarks", width, height, dispatcher) { RootContent(fixture.root) }
+                    main.bookmarks.showPixiv(false)
+                    advanceUntilIdle()
+                    assertTrue(main.bookmarks.remote.value!!.works.isNotEmpty())
+                    capture("$label-pixiv-bookmarks", width, height, dispatcher) { RootContent(fixture.root) }
+                    main.bookmarks.back()
                     main.bookmarks.openFolder(fixture.folderId)
                     capture("$label-bookmark-folder", width, height, dispatcher) { RootContent(fixture.root) }
                     main.select(Tab.Settings)
@@ -280,7 +289,15 @@ class AppRenderingTest {
                         headers = headersOf(HttpHeaders.ContentType, "application/json"),
                     )
                     request.url.encodedPath == "/ranking.php" -> respond(
-                        """{"contents":[],"next":false,"prev":false,"date":"20261009"}""",
+                        Json.encodeToString(RankingResponse.serializer(), RankingResponse(contents = artwork.map {
+                            RankingItem(illust_id = it.id.toLong(), title = it.title, url = it.url, user_name = it.userName,
+                                width = it.width, height = it.height, illust_page_count = it.pageCount.toString())
+                        })),
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                    request.url.encodedPath.endsWith("/illusts/bookmarks") -> respond(
+                        Json.encodeToString(AjaxEnvelope.serializer(BookmarksBody.serializer()),
+                            AjaxEnvelope(body = BookmarksBody(artwork.map { it.copy(bookmarkData = BookmarkData(it.id)) }, artwork.size))),
                         headers = headersOf(HttpHeaders.ContentType, "application/json"),
                     )
                     request.url.encodedPath.endsWith("/recommend/init") -> respond(

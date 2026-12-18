@@ -3,13 +3,11 @@ package wtf.mxl.pixmix.shared.feature.illust
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,17 +32,18 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,31 +51,31 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import kotlinx.coroutines.launch
-import wtf.mxl.pixmix.shared.ui.ErrorState
-import wtf.mxl.pixmix.shared.ui.GalleryHeader
-import wtf.mxl.pixmix.shared.util.userMessage
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import wtf.mxl.pixmix.shared.domain.model.IllustDetail
 import wtf.mxl.pixmix.shared.domain.model.IllustPage
 import wtf.mxl.pixmix.shared.domain.model.IllustSummary
 import wtf.mxl.pixmix.shared.domain.model.XRestrict
 import wtf.mxl.pixmix.shared.prefs.FeedLayout
+import wtf.mxl.pixmix.shared.ui.ErrorState
 import wtf.mxl.pixmix.shared.ui.FeedActions
 import wtf.mxl.pixmix.shared.ui.FeedActionsHost
+import wtf.mxl.pixmix.shared.ui.GalleryHeader
 import wtf.mxl.pixmix.shared.ui.PixivImage
+import wtf.mxl.pixmix.shared.util.userMessage
 
 @Composable
 fun IllustDetailScreen(component: IllustDetailComponent, modifier: Modifier = Modifier) {
@@ -358,25 +359,35 @@ private fun DetailQuickActions(
     val liked = detail.isLiked || actions.isLiked(detail.id)
     val bookmarked = actions.isBookmarked(detail.id)
     Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
-      Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { actions.onLike(detail.id) },
-            modifier = Modifier.weight(1f).semantics { stateDescription = if (liked) "Отмечено как понравившееся" else "Не отмечено" }) {
+      Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp),
+          horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        val synced = actions.isSynced(summary)
+        val pending = detail.id in actions.pending
+        TextButton(contentPadding = PaddingValues(4.dp), enabled = !pending, onClick = { actions.onHeart(summary) }, modifier = Modifier.weight(1f)) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = null, modifier = Modifier.size(22.dp))
-            Text("Нравится", style = MaterialTheme.typography.labelSmall)
+            if (pending) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            else Icon(if (synced) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                contentDescription = if (synced) "Изменить закладку pixiv" else "В публичные закладки pixiv", modifier = Modifier.size(22.dp))
+            Text(if (synced) "На pixiv" else "В закладки", style = MaterialTheme.typography.labelSmall)
           }
         }
-        FilledTonalButton(onClick = { actions.onBookmarkClick(summary) },
+        TextButton(contentPadding = PaddingValues(4.dp), onClick = { actions.onLike(detail.id) }, enabled = !liked,
+            modifier = Modifier.weight(1f).semantics { stateDescription = if (liked) "Отмечено как понравившееся" else "Не отмечено" }) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Filled.ThumbUp,
+                contentDescription = null, modifier = Modifier.size(22.dp))
+            Text(if (liked) "Оценено" else "Нравится", style = MaterialTheme.typography.labelSmall)
+          }
+        }
+        FilledTonalButton(contentPadding = PaddingValues(4.dp), onClick = { actions.onBookmarkClick(summary) },
             modifier = Modifier.weight(1f).semantics { stateDescription = if (bookmarked) "Сохранено" else "Не сохранено" }) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                 contentDescription = null, modifier = Modifier.size(22.dp))
-            Text(if (bookmarked) "Сохранено" else "В папку", style = MaterialTheme.typography.labelSmall)
+            Text(if (bookmarked) "В папке" else "В папку", style = MaterialTheme.typography.labelSmall)
           }
         }
-        TextButton(onClick = { actions.onDownloadClick(summary, null) }, modifier = Modifier.weight(1f)) {
+        TextButton(contentPadding = PaddingValues(4.dp), onClick = { actions.onDownloadClick(summary, null) }, modifier = Modifier.weight(1f)) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(22.dp))
             Text("Скачать", style = MaterialTheme.typography.labelSmall)

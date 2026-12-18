@@ -24,3 +24,7 @@ node_modules/
 # Secrets / per-host config (deploy)
 deploy/**/*.local.conf
 
+web/dist/
+web/test-results/
+web/playwright-report/
+web/.env*

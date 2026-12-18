@@ -61,9 +61,7 @@ fun IllustFeed(
     actions: FeedActions = FeedActions.Noop,
     /** Hi-res prefetch radius: cards within ±N of the visible window get the
      *  full pixiv master1200 image; the rest stay on the cheap 360px placeholder.
-     *  Default is platform-tuned (FEED_HI_RES_RADIUS) — generous on Android/Desktop
-     *  where there's a disk cache and OkHttp dedup, tight on web where each fetch
-     *  is a real network roundtrip and decoding eats the wasm main thread. */
+     */
     hiResRadius: Int = FEED_HI_RES_RADIUS,
 ) {
     if (onEndReached != null) {
@@ -91,18 +89,11 @@ fun IllustFeed(
             else (visible.maxOf { it.index } + hiResRadius + 1)..(visible.maxOf { it.index } + hiResRadius + 10)
         }
     }
-    // Skipped entirely on web — the prefetch fires more requests than Coil's
-    // memory cache and the browser's HTTP cache can dedupe (profile showed the
-    // same URL fetched 8× in parallel during 1 sec of scroll), saturating the
-    // wasm main thread with decode work. On Android/Desktop the disk cache and
-    // OkHttp dedup absorb the cost.
-    if (FEED_PREFETCH_ENABLED) {
-        LaunchedEffect(prefetchRange, items) {
-            prefetchRange.forEach { idx ->
-                if (idx in items.indices) {
-                    val url = items[idx].thumbnailUrl.toMasterPreviewUrl()
-                    imageLoader.enqueue(ImageRequest.Builder(context).data(url).build())
-                }
+    LaunchedEffect(prefetchRange, items) {
+        prefetchRange.forEach { idx ->
+            if (idx in items.indices) {
+                val url = items[idx].thumbnailUrl.toMasterPreviewUrl()
+                imageLoader.enqueue(ImageRequest.Builder(context).data(url).build())
             }
         }
     }

@@ -19,6 +19,8 @@ import wtf.mxl.pixmix.shared.data.local.LocalBookmarkStore
 import wtf.mxl.pixmix.shared.data.local.LocalLikeStore
 import wtf.mxl.pixmix.shared.data.repository.DiscoveryRepository
 import wtf.mxl.pixmix.shared.data.repository.IllustRepository
+import wtf.mxl.pixmix.shared.data.repository.RankingPage
+import wtf.mxl.pixmix.shared.data.repository.RankingRepository
 import wtf.mxl.pixmix.shared.domain.model.IllustSummary
 import wtf.mxl.pixmix.shared.feature.actions.FeedActionsController
 import wtf.mxl.pixmix.shared.network.cookies.PersistentCookiesStorage
@@ -38,6 +40,7 @@ class HomeComponent(
     illustRepo: IllustRepository,
     imageDownloader: ImageDownloader,
     private val onOpenIllust: (String) -> Unit,
+    private val ranking: RankingRepository,
     private val onOpenLogin: () -> Unit = {},
 ) : ComponentContext by componentContext {
 
@@ -60,6 +63,8 @@ class HomeComponent(
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var loadJob: Job? = null
+    private var guestPage: Int = 1
+    private var guestDate: String? = null
     private var failedReset: Boolean = true
 
     val actions: FeedActionsController = FeedActionsController(
@@ -112,15 +117,31 @@ class HomeComponent(
         failedReset = reset
         _state.value = current.copy(loading = true, error = null)
         loadJob = scope.launch {
-            val result = discovery.discover(current.mode)
+            val guest = !sessionStore.isLoggedIn()
+            val result = if (guest) {
+                ranking.rankingPage(
+                    page = if (reset) 1 else guestPage,
+                    date = if (reset) null else guestDate,
+                )
+            } else {
+                discovery.discover(current.mode).map { RankingPage(it, null, null) }
+            }
             // If a setMode/refresh fired during the suspend, abort instead of stomping
             // the new state with old-mode results.
             currentCoroutineContext().ensureActive()
             if (_state.value.mode != current.mode) return@launch
             _state.value = result.fold(
                 onSuccess = { fresh ->
-                    val merged = mergeUniqueIllusts(if (reset) emptyList() else current.items, fresh)
-                    _state.value.copy(items = merged, loading = false, endReached = fresh.isEmpty())
+                    if (guest) {
+                        guestPage = fresh.nextPage ?: 1
+                        guestDate = fresh.date
+                    }
+                    val before = if (reset) emptyList() else current.items
+                    val merged = mergeUniqueIllusts(before, fresh.items)
+                    _state.value.copy(
+                        items = merged, loading = false,
+                        endReached = if (guest) fresh.nextPage == null else merged.size == before.size,
+                    )
                 },
                 onFailure = { _state.value.copy(error = it.message ?: "unknown error", loading = false) },
             )

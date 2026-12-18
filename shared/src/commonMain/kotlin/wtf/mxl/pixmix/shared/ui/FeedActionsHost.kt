@@ -43,9 +43,17 @@ fun FeedActionsHost(
         controller.toasts.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
 
+    val pending by controller.pendingHearts.collectAsState()
+    val removed by controller.bookmarkStore.removed.collectAsState()
+    fun synced(illust: IllustSummary) = illust.id in bookmarkData.pixivBookmarkIds ||
+        (illust.bookmarkId != null && illust.id !in removed)
+
     val actions = FeedActions(
         likedIds = likedIds,
-        bookmarkedIds = bookmarkData.items.keys + bookmarkData.pixivBookmarkIds.keys,
+        pending = pending,
+        bookmarkedIds = bookmarkData.items.keys,
+        isSynced = ::synced,
+        onHeart = { if (synced(it)) bookmarkSheetFor = it else controller.addHeart(it) },
         onLike = controller::like,
         onBookmarkClick = { bookmarkSheetFor = it },
         onDownloadClick = { illust, page -> downloadSheetFor = illust to page },
@@ -61,8 +69,9 @@ fun FeedActionsHost(
             illust = illust,
             folders = bookmarkData.folders,
             initiallySelected = bookmarkData.items[illust.id].orEmpty(),
-            initiallySyncedToPixiv = bookmarkData.pixivBookmarkIds.containsKey(illust.id),
-            initiallyPrivate = bookmarkData.pixivPrivate[illust.id] ?: false,
+            initiallySyncedToPixiv = synced(illust),
+            canSync = controller.canSync(),
+            initiallyPrivate = bookmarkData.pixivPrivate[illust.id] ?: illust.bookmarkPrivate,
             onDismiss = { bookmarkSheetFor = null },
             onSave = { result ->
                 controller.saveBookmark(illust, result)

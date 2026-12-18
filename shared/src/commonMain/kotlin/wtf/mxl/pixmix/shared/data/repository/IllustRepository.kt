@@ -1,6 +1,9 @@
 package wtf.mxl.pixmix.shared.data.repository
 
 import io.ktor.client.plugins.ClientRequestException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import wtf.mxl.pixmix.shared.data.api.PixivAjaxApi
 import wtf.mxl.pixmix.shared.data.toDomain
 import wtf.mxl.pixmix.shared.domain.model.IllustDetail
@@ -8,11 +11,15 @@ import wtf.mxl.pixmix.shared.domain.model.IllustPage
 import wtf.mxl.pixmix.shared.domain.model.IllustSummary
 import wtf.mxl.pixmix.shared.network.csrf.CsrfTokenProvider
 
+data class BookmarkPage(val works: List<IllustSummary>, val nextOffset: Int?, val total: Int)
+
 class IllustRepository(
     private val api: PixivAjaxApi,
     private val csrf: CsrfTokenProvider,
     private val isLoggedIn: () -> Boolean = { true },
 ) {
+
+    fun canSync() = isLoggedIn()
 
     suspend fun detail(id: String): Result<IllustDetail> = wtf.mxl.pixmix.shared.util.runCoroutineCatching {
         val env = api.illust(id)
@@ -33,20 +40,40 @@ class IllustRepository(
         env.body.illusts.map { it.toDomain() }
     }
 
-    suspend fun like(id: String): Result<Boolean> = withCsrfRetry {
-        val env = api.like(id)
-        if (env.error) error(env.message)
-        env.body?.is_liked ?: true
+    suspend fun like(id: String): Result<Boolean> {
+        val result = withCsrfRetry {
+            val env = api.like(id)
+            if (env.error) error(env.message)
+            ((env.body as? JsonObject)?.get("is_liked") as? JsonPrimitive)?.booleanOrNull
+        }
+        // Some responses have no confirmation field. Read back once outside
+        // the POST retry block so a failing GET can never replay a like.
+        result.exceptionOrNull()?.let { return Result.failure(it) }
+        return result.getOrNull()?.let { Result.success(it) } ?: detail(id).map { it.isLiked }
     }
+
+    suspend fun bookmarks(userId: String, private: Boolean, offset: Int): Result<BookmarkPage> =
+        wtf.mxl.pixmix.shared.util.runCoroutineCatching {
+            check(isLoggedIn()) { "Войдите в pixiv для просмотра закладок" }
+            val env = api.bookmarks(userId, private, offset)
+            if (env.error || env.body == null) error(env.message.ifBlank { "Не удалось получить закладки pixiv" })
+            val body = env.body
+            val next = offset + body.works.size
+            BookmarkPage(
+                works = body.works.filterNot { it.isMasked }.map { it.toDomain() },
+                nextOffset = next.takeIf { it > offset && it < body.total },
+                total = body.total,
+            )
+        }
 
     suspend fun bookmark(
         id: String,
         private: Boolean = false,
         tags: List<String> = emptyList(),
-    ): Result<String?> = withCsrfRetry {
+    ): Result<String> = withCsrfRetry {
         val env = api.bookmarkAdd(id, restrict = if (private) 1 else 0, tags = tags)
         if (env.error) error(env.message)
-        env.body?.last_bookmark_id
+        env.body?.last_bookmark_id?.takeIf { it.isNotBlank() } ?: error("pixiv не подтвердил закладку")
     }
 
     suspend fun unbookmark(bookmarkId: String): Result<Unit> = withCsrfRetry {

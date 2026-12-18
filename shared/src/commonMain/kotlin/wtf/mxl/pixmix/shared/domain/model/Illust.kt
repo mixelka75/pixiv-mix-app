@@ -18,6 +18,8 @@ data class IllustSummary(
     val tags: List<String>,
     val author: AuthorSummary,
     val isMasked: Boolean,
+    val bookmarkId: String? = null,
+    val bookmarkPrivate: Boolean = false,
 )
 
 @Immutable

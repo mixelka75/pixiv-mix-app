@@ -266,6 +266,19 @@ class FeedStateRegressionTest {
     }
 
     @Test
+    fun guestsCanBrowseWithoutCallingPersonalizedDiscovery() {
+        withFixture({ request ->
+            assertEquals("/ranking.php", request.url.encodedPath)
+            jsonResponse("""{"contents":[{"illust_id":7}],"next":false}""")
+        }) { fixture ->
+            val home = fixture.home(guest = true)
+            advanceUntilIdle()
+            assertEquals(listOf("7"), home.state.value.items.map { it.id })
+            assertTrue(home.state.value.endReached)
+        }
+    }
+
+    @Test
     fun discoveryRejectsMissingBodyAndDeduplicatesTheFirstResponse() {
         var calls = 0
         withFixture({
@@ -282,6 +295,34 @@ class FeedStateRegressionTest {
             advanceUntilIdle()
             assertEquals(listOf("1"), home.state.value.items.map { it.id })
             assertNull(home.state.value.error)
+        }
+    }
+
+    @Test
+    fun privateBookmarksUseCorrectOffsetAndDoNotMixWithPublicOnSwitch() {
+        val requests = mutableListOf<String>()
+        withFixture({ req ->
+            assertEquals("/ajax/user/42/illusts/bookmarks", req.url.encodedPath)
+            val filter = req.url.parameters["rest"]
+            val offset = req.url.parameters["offset"]
+            requests += "$filter-$offset"
+            jsonResponse("""{"body":{"works":[{"id":"$offset","bookmarkData":{"id":"99","private":true}}],"total":2}}""")
+        }) { fixture ->
+            val bookmarks = fixture.bookmarks("42")
+            bookmarks.showPixiv(true)
+            advanceUntilIdle()
+            bookmarks.morePixiv()
+            advanceUntilIdle()
+            val state = bookmarks.remote.value!!
+            assertEquals(listOf("0","1"), state.works.map { it.id })
+            assertTrue(state.works.first().bookmarkPrivate)
+            assertNull(state.nextOffset)
+            bookmarks.showPixiv(false)
+            assertTrue(bookmarks.remote.value!!.works.isEmpty())
+            advanceUntilIdle()
+            assertEquals(listOf("hide-0","hide-1","show-0"), requests)
+            assertTrue(bookmarks.back())
+            assertNull(bookmarks.remote.value)
         }
     }
 
@@ -370,16 +411,18 @@ class FeedStateRegressionTest {
             context, RankingRepository(api), prefs, likeStore, bookmarkStore, illustRepo, downloader, {},
         )
 
-        fun home(): HomeComponent {
+        fun home(guest: Boolean = false): HomeComponent {
             val storage = MemorySecureStorage()
             return HomeComponent(
-                context, DiscoveryRepository(api), SessionStore(storage), PersistentCookiesStorage(storage),
-                prefs, likeStore, bookmarkStore, illustRepo, downloader, {},
+                context, DiscoveryRepository(api), SessionStore(storage).also {
+                    if (!guest) it.save("1_test", "1")
+                }, PersistentCookiesStorage(storage),
+                prefs, likeStore, bookmarkStore, illustRepo, downloader, {}, RankingRepository(api),
             )
         }
 
-        fun bookmarks() = BookmarksComponent(
-            context, bookmarkStore, likeStore, illustRepo, downloader, prefs, {},
+        fun bookmarks(userId: String? = null) = BookmarksComponent(
+            context, bookmarkStore, likeStore, illustRepo, downloader, prefs, {}, userId,
         )
 
         fun close() {

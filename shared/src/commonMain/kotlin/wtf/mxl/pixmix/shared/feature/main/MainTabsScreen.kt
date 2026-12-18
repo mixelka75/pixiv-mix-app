@@ -212,13 +212,12 @@ private fun TabContent(component: MainTabsComponent, selected: Tab, stateHolder:
 private fun Tab.label(): String = when (this) {
     Tab.Home -> "Главная"
     Tab.Search -> "Поиск"
-    Tab.Bookmarks -> "Коллекция"
+    Tab.Bookmarks -> "Закладки"
     Tab.Ranking -> "Лучшее"
     Tab.Settings -> "Настройки"
 }
 
 private fun Tab.compactLabel(): String = when (this) {
-    Tab.Bookmarks -> "Папки"
     Tab.Settings -> "Опции"
     else -> label()
 }
@@ -233,6 +232,7 @@ private fun Tab.icon(): ImageVector = when (this) {
 
 private fun Tab.shortLabel(): String = when (this) {
     Tab.Home -> "Лента"
+    Tab.Bookmarks -> "Папки"
     Tab.Ranking -> "Топ"
     else -> compactLabel()
 }

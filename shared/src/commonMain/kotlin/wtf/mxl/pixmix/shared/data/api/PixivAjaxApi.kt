@@ -2,46 +2,47 @@ package wtf.mxl.pixmix.shared.data.api
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
-import io.ktor.http.contentType
+import io.ktor.http.Parameters
 import io.ktor.http.appendPathSegments
+import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
-import wtf.mxl.pixmix.shared.network.csrf.CsrfTokenProvider
+import kotlinx.serialization.json.JsonElement
 import wtf.mxl.pixmix.shared.data.api.dto.AjaxEnvelope
 import wtf.mxl.pixmix.shared.data.api.dto.DiscoveryBody
 import wtf.mxl.pixmix.shared.data.api.dto.IllustDetailDto
 import wtf.mxl.pixmix.shared.data.api.dto.IllustPageDto
-import wtf.mxl.pixmix.shared.data.api.dto.JsonRaw
+import wtf.mxl.pixmix.shared.data.api.dto.IllustThumbnailDto
 import wtf.mxl.pixmix.shared.data.api.dto.RankingResponse
 import wtf.mxl.pixmix.shared.data.api.dto.RecommendInitBody
 import wtf.mxl.pixmix.shared.data.api.dto.SearchArtworksBody
+import wtf.mxl.pixmix.shared.network.csrf.CsrfTokenProvider
 
 enum class FeedMode(val wire: String) { Safe("safe"), All("all"), R18("r18") }
+
+@Serializable
+data class BookmarksBody(val works: List<IllustThumbnailDto>, val total: Int)
 
 @Serializable
 data class LikeRequest(val illust_id: String)
 
 @Serializable
-data class LikeBody(val is_liked: Boolean = false)
-
-@Serializable
 data class BookmarkAddRequest(
     val illust_id: String,
-    val restrict: Int = 0,
-    val comment: String = "",
-    val tags: List<String> = emptyList(),
+    // Required on the wire, including for public bookmarks with no tags.
+    val restrict: Int,
+    val comment: String,
+    val tags: List<String>,
 )
 
 @Serializable
 data class BookmarkAddBody(val last_bookmark_id: String? = null)
-
-@Serializable
-data class BookmarkRemoveRequest(val bookmark_id: String)
 
 class PixivAjaxApi(
     private val client: HttpClient,
@@ -49,7 +50,7 @@ class PixivAjaxApi(
 ) {
 
     private suspend fun csrfHeader(): String =
-        csrf.get() ?: error("Could not obtain CSRF token. Are you logged in?")
+        csrf.get() ?: error("Не удалось получить токен pixiv. Войдите заново.")
 
 
     suspend fun discovery(mode: FeedMode, limit: Int = 60): AjaxEnvelope<DiscoveryBody> =
@@ -69,12 +70,24 @@ class PixivAjaxApi(
             parameter("lang", "en")
         }.body()
 
-    suspend fun like(illustId: String): AjaxEnvelope<LikeBody> =
+    suspend fun like(illustId: String): AjaxEnvelope<JsonElement> =
         client.post("https://www.pixiv.net/ajax/illusts/like") {
             contentType(ContentType.Application.Json)
+            header("Origin", "https://www.pixiv.net")
             header("x-csrf-token", csrfHeader())
             setBody(LikeRequest(illust_id = illustId))
         }.body()
+
+    suspend fun bookmarks(userId: String, private: Boolean, offset: Int): AjaxEnvelope<BookmarksBody> {
+        require(userId.toLongOrNull()?.let { it > 0 } == true && offset >= 0)
+        return client.get("https://www.pixiv.net/ajax/user/$userId/illusts/bookmarks") {
+            parameter("tag", "")
+            parameter("offset", offset)
+            parameter("limit", 48)
+            parameter("rest", if (private) "hide" else "show")
+            parameter("lang", "en")
+        }.body()
+    }
 
     suspend fun bookmarkAdd(
         illustId: String,
@@ -84,6 +97,7 @@ class PixivAjaxApi(
     ): AjaxEnvelope<BookmarkAddBody> =
         client.post("https://www.pixiv.net/ajax/illusts/bookmarks/add") {
             contentType(ContentType.Application.Json)
+            header("Origin", "https://www.pixiv.net")
             header("x-csrf-token", csrfHeader())
             setBody(BookmarkAddRequest(illust_id = illustId, restrict = restrict, comment = comment, tags = tags))
         }.body()
@@ -131,10 +145,10 @@ class PixivAjaxApi(
             parameter("p", page)
         }.body()
 
-    suspend fun bookmarkRemove(bookmarkId: String): AjaxEnvelope<JsonRaw> =
+    suspend fun bookmarkRemove(bookmarkId: String): AjaxEnvelope<JsonElement> =
         client.post("https://www.pixiv.net/ajax/illusts/bookmarks/delete") {
-            contentType(ContentType.Application.Json)
+            header("Origin", "https://www.pixiv.net")
             header("x-csrf-token", csrfHeader())
-            setBody(BookmarkRemoveRequest(bookmark_id = bookmarkId))
+            setBody(FormDataContent(Parameters.build { append("bookmark_id", bookmarkId) }))
         }.body()
 }

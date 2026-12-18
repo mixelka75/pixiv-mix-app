@@ -65,7 +65,7 @@ ALLOWED_ORIGIN = "*"
 | Header | Purpose |
 |---|---|
 | `X-Pixmix-Token` | Shared secret (matches `PIXMIX_TOKEN` set above). |
-| `X-Pixmix-Cookie` | Forwarded as `Cookie:` to pixiv (browser can't send pixiv.net cookies cross-origin). The web build keeps `PHPSESSID` etc. in `localStorage` and re-sends every request. |
+| `X-Pixmix-Cookie` | Forwarded as `Cookie:` to pixiv (browser can't send pixiv.net cookies cross-origin). The web client stores `PHPSESSID` in `localStorage` and sends it only for `/pixiv/` requests. |
 
 ## Response headers
 

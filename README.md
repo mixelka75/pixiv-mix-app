@@ -24,22 +24,23 @@ No ads, no web wrapper, no Electron — just your art feed.
 - **Multi-page works swipe inline** — no extra taps to see page 2/3/...
 - **Adaptive layout** — phone-style nav on small windows, desktop sidebar on big ones, image grids that follow your window size.
 - **Snappy image loading** — full-resolution images preload around the viewport, so scrolling stays smooth.
-- **Likes & bookmarks** — works with your real pixiv account.
-- **Runs anywhere** — Android, Windows, macOS, Linux native, plus a Wasm build at [pixiv.mxl.wtf](https://pixiv.mxl.wtf/) with no install at all.
+- **Heart** adds a public pixiv bookmark. Tap again to manage it. Use the separate Like action on the artwork page to rate it.
+- **Bookmark icon** opens local collections. To create a private pixiv bookmark, enable sync there and select private visibility.
+- **Runs anywhere** — Android, Windows, macOS, Linux native, plus a React web client at [pixiv.mxl.wtf](https://pixiv.mxl.wtf/) with no install at all.
 - **Optional self-hosted proxy** — for users behind ISPs that throttle or block pixiv. See [Self-hosted proxy](#self-hosted-proxy-optional) below.
 
 ---
 
 ## Try it instantly
 
-Just open **<https://pixiv.mxl.wtf/>** in any modern browser — same UI as the native apps, runs as a Compose/Wasm bundle, no install, no extension, no account needed to browse.
-The web build always tracks the latest release.
+Just open **<https://pixiv.mxl.wtf/>** in any modern browser — browse daily rankings, search tags and save local collections as a guest. Sign in for recommendations, likes and pixiv bookmarks.
+The web client includes masonry, grid and feed views, browsing history and multipage ZIP downloads.
 
 ---
 
 ## Install (native)
 
-Grab the file for your platform from the [latest release](https://github.com/mixelka75/pixiv-mix-app/releases/latest) (file names below are from `v0.4.2`; the version numbers in filenames change each release):
+Grab the file for your platform from the [latest release](https://github.com/mixelka75/pixiv-mix-app/releases/latest) (file names below are from `v0.6.0`; the version numbers in filenames change each release):
 
 | Platform | File | What to do |
 |---|---|---|
@@ -54,7 +55,7 @@ Grab the file for your platform from the [latest release](https://github.com/mix
 
 ## First launch
 
-You sign in with your **own pixiv account** — PixMix never sees your credentials, the login goes to pixiv directly.
+Enter your password only on pixiv. The browser client stores your session in localStorage and sends it through the configured proxy for pixiv API calls. Only use a trusted proxy. Changing its URL in the browser signs you out.
 
 - **Android**: tap *Sign in*, the in-app browser will open the pixiv login page. Sign in like usual.
 - **Desktop / Web**: pixiv's WebView login is blocked by Google, so use one of:
@@ -77,7 +78,7 @@ In the app: **Settings → Use proxy** → enter your URL + token. Your pixiv se
 
 ## Build from source / contribute
 
-PixMix is Kotlin Multiplatform (Android + JVM desktop + Wasm/JS) on top of Compose Multiplatform. Everything you need to set up the toolchain, run from sources, and ship a release is in **[DEVELOPMENT.md](DEVELOPMENT.md)**.
+Android and desktop use Kotlin and Compose Multiplatform. The browser client in `web/` uses React and TypeScript. Everything you need to set up the toolchain, run from sources, and ship a release is in **[DEVELOPMENT.md](DEVELOPMENT.md)**.
 
 ---
 

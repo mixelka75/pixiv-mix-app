@@ -30,6 +30,8 @@ fun IllustThumbnailDto.toDomain(): IllustSummary = IllustSummary(
     tags = tags,
     author = AuthorSummary(id = userId, name = userName, avatarUrl = profileImageUrl),
     isMasked = isMasked,
+    bookmarkId = bookmarkData?.id,
+    bookmarkPrivate = bookmarkData?.private ?: false,
 )
 
 fun IllustDetailDto.toDomain(): IllustDetail = IllustDetail(

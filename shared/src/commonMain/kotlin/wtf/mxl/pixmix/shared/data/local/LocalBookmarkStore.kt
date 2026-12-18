@@ -2,6 +2,7 @@ package wtf.mxl.pixmix.shared.data.local
 
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -91,9 +92,23 @@ data class LocalBookmarksData(
 class LocalBookmarkStore(private val settings: Settings) {
 
     internal val pixivSyncMutex = Mutex()
+    internal val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    // Override stale bookmarkData on already loaded thumbnails after removal.
+    internal val removed = MutableStateFlow<Set<String>>(emptySet())
 
     private val _state = MutableStateFlow(load())
     val state: StateFlow<LocalBookmarksData> = _state.asStateFlow()
+
+    /** Local folders are device-wide. Remote IDs and privacy belong to a single account. */
+    fun useAccount(userId: String?) {
+        val owner = settings.getStringOrNull("pixmix_bookmark_owner")
+        if (owner == (userId ?: "")) return
+        if ((owner != null || userId == null) && _state.value.pixivBookmarkIds.isNotEmpty()) {
+            update { it.copy(pixivBookmarkIds = emptyMap(), pixivPrivate = emptyMap()) }
+        }
+        removed.value = emptySet()
+        settings.putString("pixmix_bookmark_owner", userId.orEmpty())
+    }
 
     fun isBookmarked(illustId: String): Boolean =
         _state.value.items[illustId]?.isNotEmpty() == true || illustId in _state.value.pixivBookmarkIds
@@ -184,6 +199,7 @@ class LocalBookmarkStore(private val settings: Settings) {
             if (bookmarkId == null) privacy.remove(illustId) else privacy[illustId] = private
             it.copy(pixivBookmarkIds = ids, pixivPrivate = privacy)
         }
+        removed.value = if (bookmarkId == null) removed.value + illustId else removed.value - illustId
     }
 
     private fun update(block: (LocalBookmarksData) -> LocalBookmarksData) {

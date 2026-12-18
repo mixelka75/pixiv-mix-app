@@ -24,6 +24,7 @@ import wtf.mxl.pixmix.shared.feature.actions.FeedActionsController
 import wtf.mxl.pixmix.shared.platform.ImageDownloader
 import wtf.mxl.pixmix.shared.prefs.FeedLayout
 import wtf.mxl.pixmix.shared.prefs.UserPrefs
+import wtf.mxl.pixmix.shared.util.mergeUniqueIllusts
 import wtf.mxl.pixmix.shared.util.runCoroutineCatching
 
 class BookmarksComponent(
@@ -34,6 +35,7 @@ class BookmarksComponent(
     imageDownloader: ImageDownloader,
     private val prefs: UserPrefs,
     private val onOpenIllust: (String) -> Unit,
+    val userId: String? = null,
 ) : ComponentContext by componentContext {
 
     val data: StateFlow<LocalBookmarksData> = store.state
@@ -58,6 +60,53 @@ class BookmarksComponent(
         scope = scope,
     )
 
+    data class Remote(
+        val private: Boolean,
+        val works: List<IllustSummary> = emptyList(),
+        val total: Int = 0,
+        val nextOffset: Int? = 0,
+        val loading: Boolean = false,
+        val error: String? = null,
+    )
+
+    private val _remote = MutableStateFlow<Remote?>(null)
+    val remote: StateFlow<Remote?> = _remote.asStateFlow()
+    private var remoteJob: Job? = null
+    private var failedReset = false
+
+    fun showPixiv(private: Boolean) {
+        if (userId == null) return
+        remoteJob?.cancel()
+        _remote.value = Remote(private)
+        folderBack.isEnabled = true
+        loadPixiv(reset = true)
+    }
+
+    fun retryPixiv() = loadPixiv(reset = failedReset)
+    fun morePixiv() = loadPixiv(reset = false)
+
+    fun loadPixiv(reset: Boolean) {
+        val user = userId ?: return
+        val current = _remote.value ?: return
+        if (current.loading) return
+        val offset = if (reset) 0 else current.nextOffset ?: return
+        failedReset = reset
+        _remote.value = current.copy(loading = true, error = null)
+        remoteJob = scope.launch {
+            val result = illustRepo.bookmarks(user, current.private, offset)
+            currentCoroutineContext().ensureActive()
+            _remote.value = result.fold(
+                onSuccess = { page ->
+                    current.copy(
+                        works = mergeUniqueIllusts(if (reset) emptyList() else current.works, page.works),
+                        total = page.total, nextOffset = page.nextOffset, loading = false, error = null,
+                    )
+                },
+                onFailure = { current.copy(loading = false, error = it.message ?: "Не удалось загрузить закладки") },
+            )
+        }
+    }
+
     data class HydrationState(val loading: Boolean = false, val error: String? = null)
 
     private val _hydration = MutableStateFlow(HydrationState())
@@ -79,6 +128,14 @@ class BookmarksComponent(
             store.state.collect { current ->
                 val selected = _selectedFolderId.value
                 if (selected != null && current.folders.none { it.id == selected }) back()
+            }
+        }
+        scope.launch {
+            store.changes.collect {
+                val current = _remote.value ?: return@collect
+                remoteJob?.cancel()
+                _remote.value = current.copy(loading = false)
+                loadPixiv(reset = true)
             }
         }
         hydrateMissing()
@@ -146,7 +203,9 @@ class BookmarksComponent(
         hydrateMissing()
     }
     fun back(): Boolean {
-        if (_selectedFolderId.value == null) return false
+        if (_selectedFolderId.value == null && _remote.value == null) return false
+        remoteJob?.cancel()
+        _remote.value = null
         _selectedFolderId.value = null
         folderBack.isEnabled = false
         return true

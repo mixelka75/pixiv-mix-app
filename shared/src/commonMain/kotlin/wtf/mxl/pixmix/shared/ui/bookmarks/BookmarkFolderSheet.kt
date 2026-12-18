@@ -69,6 +69,7 @@ fun BookmarkFolderSheet(
     initiallySelected: Set<String>,
     initiallySyncedToPixiv: Boolean,
     initiallyPrivate: Boolean = false,
+    canSync: Boolean = true,
     onDismiss: () -> Unit,
     onSave: (BookmarkSheetResult) -> Unit,
 ) {
@@ -171,13 +172,14 @@ fun BookmarkFolderSheet(
 
             Spacer(Modifier.height(16.dp))
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (canSync) Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = syncToPixiv, onCheckedChange = { syncToPixiv = it })
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Также сохранить на pixiv", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (initiallySyncedToPixiv) "В закладках pixiv" else "Также сохранить на pixiv", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Названия коллекций станут тегами закладки на pixiv",
+                        if (initiallySyncedToPixiv && !syncToPixiv) "После сохранения закладка будет удалена с pixiv"
+                        else "Названия коллекций станут тегами закладки на pixiv",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     )
@@ -213,7 +215,7 @@ fun BookmarkFolderSheet(
                         )
                     },
                     shape = RoundedCornerShape(16.dp),
-                ) { Text("Сохранить") }
+                ) { Text(if (initiallySyncedToPixiv && !syncToPixiv) "Удалить с pixiv" else "Сохранить") }
             }
         }
     }

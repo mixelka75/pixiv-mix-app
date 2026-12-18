@@ -19,17 +19,6 @@ kotlin {
     androidTarget()
     jvm("desktop")
 
-    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs("web") {
-        moduleName = "composeApp"
-        browser {
-            commonWebpackConfig {
-                outputFileName = "composeApp.js"
-            }
-        }
-        binaries.executable()
-    }
-
     sourceSets {
         commonMain.dependencies {
             implementation(projects.shared)
@@ -51,15 +40,6 @@ kotlin {
             implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutines.swing)
         }
-
-        val webMain by getting {
-            dependencies {
-                implementation(compose.runtime)
-                implementation(compose.foundation)
-                implementation(compose.material3)
-                implementation(compose.ui)
-            }
-        }
     }
 }
 
@@ -71,8 +51,8 @@ android {
         applicationId = "wtf.mxl.pixmix"
         minSdk = 26
         targetSdk = 34
-        versionCode = 11
-        versionName = "0.5.0"
+        versionCode = 12
+        versionName = "0.6.0"
     }
 
     signingConfigs {
@@ -123,14 +103,14 @@ compose.desktop {
             }
             targetFormats(*formats)
             packageName = "PixMix"
-            packageVersion = "0.5.0"
+            packageVersion = "0.6.0"
             linux {
                 iconFile.set(project.file("src/desktopMain/resources/icon.png"))
             }
             macOS {
                 iconFile.set(project.file("src/desktopMain/resources/icon.png"))
                 // jpackage rejects MAJOR=0 for .dmg; override only for macOS.
-                packageVersion = "1.5.0"
+                packageVersion = "1.6.0"
             }
             windows {
                 iconFile.set(project.file("src/desktopMain/resources/icon.png"))

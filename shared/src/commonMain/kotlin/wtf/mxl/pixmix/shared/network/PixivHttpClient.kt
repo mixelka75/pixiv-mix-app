@@ -159,7 +159,7 @@ internal fun applyProxyRewrite(request: HttpRequestBuilder, cfg: ProxyConfig): B
     // Keep encoded segments so slashes inside a search keyword stay one segment.
     val base = proxy.encodedPath.trim('/').split('/').filter { it.isNotEmpty() }
     val existing = request.url.encodedPathSegments.dropWhile { it.isEmpty() }
-    request.url.encodedPathSegments = listOf("") + base + pathPrefix + existing
+    request.url.encodedPathSegments = listOf("") + base + pathPrefix + existing.ifEmpty { listOf("") }
     if (cfg.token.isNotBlank()) request.header("X-Pixmix-Token", cfg.token)
     return true
 }

@@ -2,6 +2,8 @@ package wtf.mxl.pixmix.shared.feature.actions
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
@@ -36,6 +38,8 @@ class FeedActionsController(
     private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
     /** Short status messages — host can render these in a Snackbar. */
     val toasts: SharedFlow<String> = _toasts.asSharedFlow()
+    private val _pendingHearts = MutableStateFlow<Set<String>>(emptySet())
+    val pendingHearts = _pendingHearts.asStateFlow()
     private val pendingLikes = mutableSetOf<String>()
     private val pendingDownloads = mutableSetOf<String>()
 
@@ -53,10 +57,40 @@ class FeedActionsController(
         }
     }
 
+    fun canSync() = repo.canSync()
+
+    fun addHeart(illust: IllustSummary) {
+        if (!repo.canSync()) {
+            _toasts.tryEmit("Войдите в pixiv, чтобы добавлять закладки")
+            return
+        }
+        if (illust.id in _pendingHearts.value) return
+        _pendingHearts.value += illust.id
+        scope.launch {
+            try {
+                runCoroutineCatching {
+                    bookmarkStore.pixivSyncMutex.withLock {
+                        if (bookmarkStore.pixivBookmarkId(illust.id) != null) return@withLock
+                        // Ranking entries lack bookmarkData. Avoid overwriting an
+                        // existing private bookmark or its tags with public defaults.
+                        val detail = repo.detail(illust.id).getOrThrow()
+                        val id = detail.bookmarkId ?: repo.bookmark(illust.id).getOrThrow()
+                        bookmarkStore.rememberPixivBookmark(illust.id, id, detail.bookmarkPrivate)
+                        bookmarkStore.changes.tryEmit(Unit)
+                        _toasts.tryEmit(if (detail.bookmarkId == null) "Добавлено в закладки pixiv" else "Уже в закладках pixiv")
+                    }
+                }.onFailure { _toasts.tryEmit("Не удалось добавить закладку: ${it.userMessage()}") }
+            } finally {
+                _pendingHearts.value -= illust.id
+            }
+        }
+    }
+
     fun saveBookmark(
         illust: IllustSummary,
         result: BookmarkSheetResult,
     ) {
+        val previousFolders = bookmarkStore.foldersOf(illust.id)
         val localResult = runCatching {
             val newIds = result.newFolderNames.filter { it.isNotBlank() }.map { bookmarkStore.createFolder(it).id }
             val existingIds = bookmarkStore.state.value.folders.map { it.id }.toSet()
@@ -72,15 +106,21 @@ class FeedActionsController(
             runCoroutineCatching {
                 bookmarkStore.pixivSyncMutex.withLock {
                     val previousPixivId = bookmarkStore.pixivBookmarkId(illust.id)
+                        ?: illust.bookmarkId?.takeUnless { illust.id in bookmarkStore.removed.value }
                     if (result.syncToPixiv) {
+                        val previousPrivate = bookmarkStore.state.value.pixivPrivate[illust.id] ?: illust.bookmarkPrivate
+                        if (previousPixivId != null && previousPrivate == result.pixivPrivate && previousFolders == resolvedFolderIds) {
+                            return@withLock
+                        }
                         val tagNames = bookmarkStore.state.value.folders
                             .filter { it.id in resolvedFolderIds }.map { it.name }
                         val newId = repo.bookmark(illust.id, private = result.pixivPrivate, tags = tagNames).getOrThrow()
-                        bookmarkStore.rememberPixivBookmark(illust.id, newId ?: previousPixivId, private = result.pixivPrivate)
+                        bookmarkStore.rememberPixivBookmark(illust.id, newId, private = result.pixivPrivate)
                     } else if (previousPixivId != null) {
                         repo.unbookmark(previousPixivId).getOrThrow()
                         bookmarkStore.rememberPixivBookmark(illust.id, null)
-                    }
+                    } else return@withLock
+                    bookmarkStore.changes.tryEmit(Unit)
                 }
             }.onFailure { _toasts.tryEmit("Не удалось обновить закладку на pixiv: ${it.userMessage()}") }
         }

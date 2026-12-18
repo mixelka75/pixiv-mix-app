@@ -1,21 +1,25 @@
 package wtf.mxl.pixmix.shared.network.csrf
 
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.util.date.getTimeMillis
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import wtf.mxl.pixmix.shared.network.PixivHosts
-import wtf.mxl.pixmix.shared.util.runCoroutineCatching
 
 private const val TTL_MS = 25 * 60 * 1000L
 
 /**
  * Pixiv requires the `x-csrf-token` header on all mutating AJAX calls.
- * The token is rendered into the document head as either:
+ * Current pages embed api.token in the Next.js state. Older pages use:
  *   <meta name="global-data" content='{...,"token":"<TOKEN>",...}'>
- * or, on legacy pages, as an input named `tt`. We try both.
+ * or an input named tt.
  */
 class CsrfTokenProvider(
     private val client: HttpClient,
@@ -38,17 +42,24 @@ class CsrfTokenProvider(
         val current = cached
         if (!forceRefresh && current != null && now - cachedAtMs < TTL_MS) return current
 
-        // runCoroutineCatching (vs runCatching) lets cancellation propagate — without
-        // it, cancelling the coroutine while we're awaiting the home page would surface
-        // as a stale cached token instead of a CancellationException.
         cached = null
         cachedAtMs = 0
-        val html = runCoroutineCatching {
-            client.get("https://${PixivHosts.WEB}/").bodyAsText()
-        }.getOrNull() ?: return null
-
+        // Profile pages expose the same API state without the locale redirect.
+        // Never follow a server-supplied redirect with the session headers.
+        val user = session?.substringBefore('_')?.toLongOrNull()?.takeIf { it > 0 }
+        val paths = if (user == null) listOf("/", "/en/") else listOf("/en/users/$user", "/en/", "/")
+        var token: String? = null
+        for (path in paths) {
+            if (sessionKey() != session) return null
+            try {
+                token = extractToken(client.get("https://${PixivHosts.WEB}$path").bodyAsText())
+            } catch (e: ResponseException) {
+                val status = e.response.status.value
+                if (status !in 300..399 && status != 403 && status != 404) throw e
+            }
+            if (token != null) break
+        }
         if (sessionKey() != session) return null
-        val token = extractToken(html)
         if (token != null) {
             cached = token
             cachedAtMs = now
@@ -64,7 +75,25 @@ class CsrfTokenProvider(
     }
 }
 
+private val nextData = Regex(
+    """<script\b[^>]*\sid\s*=\s*['"]__NEXT_DATA__['"][^>]*>(.*?)</script\s*>""",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+)
+
+private fun nextToken(raw: String): String? = runCatching {
+    val props = Json.parseToJsonElement(raw).jsonObject["props"]?.jsonObject
+    val serialized = props?.get("pageProps")?.jsonObject?.get("serverSerializedPreloadedState")
+    val state = when (serialized) {
+        is JsonPrimitive -> Json.parseToJsonElement(serialized.content).jsonObject
+        is JsonObject -> serialized
+        else -> return null
+    }
+    val token = state["api"]?.jsonObject?.get("token") as? JsonPrimitive
+    token?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+}.getOrNull()
+
 internal fun extractToken(html: String): String? {
+    nextData.find(html)?.let { nextToken(it.groupValues[1]) }?.let { return it }
     val tags = Regex("<(meta|input)\\b[^>]*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     val attributes = Regex("([\\w:-]+)\\s*=\\s*(['\"])(.*?)\\2", RegexOption.DOT_MATCHES_ALL)
     for (tag in tags.findAll(html)) {

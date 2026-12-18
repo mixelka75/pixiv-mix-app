@@ -216,6 +216,35 @@ class NetworkSecurityTest {
         assertEquals(listOf(first, second), proxySetCookieHeaders("$first, $second"))
     }
 
+    @Test fun currentPixivStateAndPublicBookmarkMatchBrowserContract() = runTest {
+        val html = """
+            <script type="application/json" id="__NEXT_DATA__">
+              {"props":{"pageProps":{"serverSerializedPreloadedState":"{\"other\":{\"token\":\"ignore\"},\"api\":{\"token\":\"real-token\"}}"}}}
+            </script>
+        """.trimIndent()
+        assertEquals("real-token", extractToken(html))
+        assertNull(extractToken(html.replace("api", "ads")))
+        assertNull(extractToken("<script id='__NEXT_DATA__'>{</script>"))
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/" -> respond("", HttpStatusCode.Found, headersOf("Location", "/en/"))
+                "/en/" -> respond(html)
+                "/ajax/illusts/bookmarks/add" -> {
+                    assertEquals("real-token", request.headers["x-csrf-token"])
+                    val bytes = (request.body as io.ktor.http.content.OutgoingContent.ByteArrayContent).bytes()
+                    assertEquals("""{"illust_id":"17","restrict":0,"comment":"","tags":[]}""", bytes.decodeToString())
+                    respond("""{"error":false,"body":{"last_bookmark_id":"987"}}""", headers = headersOf("Content-Type","application/json"))
+                }
+                else -> error("Unexpected path")
+            }
+        }
+        val client = testClient(engine, PersistentCookiesStorage(MemoryStorage()))
+        try {
+            val api = PixivAjaxApi(client, CsrfTokenProvider(client))
+            assertEquals("987", api.bookmarkAdd("17").body?.last_bookmark_id)
+        } finally { client.close() }
+    }
+
     @Test fun csrfTokenFollowsSessionAndSupportsReorderedQuotedAttributes() = runTest {
         var session = "123_first"
         var token = "first-token"

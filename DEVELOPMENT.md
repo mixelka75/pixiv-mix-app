@@ -26,10 +26,34 @@ Everything you need to build PixMix from sources, ship a release, run the option
 
 ---
 
+## Web client
+
+Use Node.js 24. Start in the repository root.
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+```bash
+npx playwright install chromium
+npm test
+npm run build
+npm run preview
+```
+
+Vite proxies `/pixiv/` and `/img/` locally. Browser tests run the compiled app with mock responses. To run them with an installed Chrome, use `PLAYWRIGHT_CHANNEL=chrome npm test`.
+
+For static hosting publish `web/dist`. Set `VITE_PROXY_BASE_URL` and `VITE_PROXY_TOKEN` at build time or configure them in the app. GitHub Pages maps the existing repository variables `PAGES_PROXY_BASE_URL` and `PAGES_PROXY_TOKEN` to those values. Both are public. Never put PHPSESSID in a build. Deploying on the same origin lets the app read existing local collections and sessions.
+
+---
+
 ## Project layout
 
 ```
 .
+├── web/                                 React, TypeScript, Vite, Playwright
 ├── composeApp/                          entry points and platform manifests
 │   ├── androidMain/                     MainActivity, Application, AndroidManifest
 │   └── desktopMain/                     Main.kt with singleWindowApplication
@@ -38,13 +62,13 @@ Everything you need to build PixMix from sources, ship a release, run the option
 │       ├── commonMain/                  domain, data, network, UI, navigation, DI
 │       ├── androidMain/                 Android actuals (WebView, EncryptedSharedPreferences, Telephoto, OkHttp)
 │       └── desktopMain/                 Desktop actuals (system browser, java.util.prefs, gesture-based zoom, OkHttp)
-├── deploy/nginx/pixmix.mxl.wtf.conf     self-contained reverse-proxy template
+├── deploy/nginx/api.pixiv.mxl.wtf.conf     self-contained reverse-proxy template
 └── .github/workflows/release.yml        CI/CD — builds + publishes a GitHub Release on tag push
 ```
 
 Components:
-- **Networking**: a single Ktor `HttpClient` with a custom `HttpSend` interceptor for cookie attachment + optional proxy URL rewriting. Coil 3 reuses the same client via `KtorNetworkFetcherFactory`, so images inherit cookies, the `Referer` header, the proxy, and the disk cache.
-- **Navigation**: Decompose. `RootComponent` owns a `StackNavigation<Config>` with `Login → Main → IllustDetail → IllustViewer`. Tabs (`home`, `search`, `ranking`, `settings`) are kept alive simultaneously to preserve scroll/state on switching.
+- **Networking**: a single Ktor `HttpClient` with a custom `HttpSend` interceptor for cookie attachment + optional proxy URL rewriting. Coil 3 reuses the same client via `KtorNetworkFetcherFactory`, so images skip session cookies and use the `Referer` header, the proxy, and the disk cache.
+- **Navigation**: Decompose. `RootComponent` owns a `StackNavigation<Config>` with `Login → Main → IllustDetail → IllustViewer`. Tabs (`home`, `search`, `bookmarks`, `ranking`, `settings`) are kept alive simultaneously to preserve scroll/state on switching.
 - **Auth**: WebView (Android) or system browser (Desktop) → cookies are seeded into a `PersistentCookiesStorage` keyed against `https://www.pixiv.net/` so that toggling the proxy never invalidates the session.
 - **Adaptive UI**: `MainTabsScreen` switches between `BottomNavigation` (<720dp) and `NavigationRail` (≥720dp). Image grids use `GridCells.Adaptive(140.dp)`; the feed wraps a `LazyColumn` in `widthIn(max = 720.dp)` and centers.
 
@@ -99,7 +123,7 @@ The `android` job signs the release APK if these repository secrets are set:
 | `ANDROID_KEYSTORE_PASSWORD` | Store password. |
 | `ANDROID_KEY_PASSWORD` | Key password. **For PKCS12 keystores (default since JDK 9), this must equal the store password** — keytool ignores `-keypass` at creation time. |
 
-Release packaging requires all four signing variables. Missing signing secrets stop the release instead of silently substituting a debug or unsigned APK. The workflow checks the signing certificate against the published v0.4.2 certificate, preserves `wtf.mxl.pixmix`, and requires a versionCode above 10. Use `assembleDebug` for local development. Keep the existing release key when updating; generating a new key would break Android update compatibility.
+Release packaging requires all four signing variables. Missing signing secrets stop the release instead of silently substituting a debug or unsigned APK. The workflow checks the signing certificate against the published v0.4.2 certificate, preserves `wtf.mxl.pixmix`, and requires a versionCode above 11. Use `assembleDebug` for local development. Keep the existing release key when updating; generating a new key would break Android update compatibility.
 
 To generate a fresh keystore:
 ```bash
@@ -142,11 +166,11 @@ ufw allow 'Nginx Full'
 ufw --force enable
 
 # 3. fetch the nginx template from this repo
-curl -fsSL https://raw.githubusercontent.com/mixelka75/pixiv-mix-app/main/deploy/nginx/pixmix.mxl.wtf.conf \
+curl -fsSL https://raw.githubusercontent.com/mixelka75/pixiv-mix-app/main/deploy/nginx/api.pixiv.mxl.wtf.conf \
   -o /etc/nginx/sites-available/pixmix.your-domain.conf
 
 # 4. point it at YOUR domain
-sed -i 's|pixmix.mxl.wtf|pixmix.your-domain|g' /etc/nginx/sites-available/pixmix.your-domain.conf
+sed -i 's|api.pixiv.mxl.wtf|pixmix.your-domain|g' /etc/nginx/sites-available/pixmix.your-domain.conf
 
 # 5. generate a long shared token and bake it in
 TOKEN=$(openssl rand -hex 32) && echo "TOKEN: $TOKEN"     # save this!

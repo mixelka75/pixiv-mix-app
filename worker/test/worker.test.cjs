@@ -65,6 +65,18 @@ test('Pixiv receives explicit session and CSRF but never proxy credentials or tr
     assert.equal(init.headers.get(name), null);
   }
 });
+test('bookmark writes use the canonical Pixiv origin and retain form encoding', async () => {
+  const { worker, requests } = harness();
+  await worker.fetch(request('/pixiv/ajax/illusts/bookmarks/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': 'csrf' },
+    body: 'bookmark_id=42',
+  }), env);
+  const headers = requests[0].init.headers;
+  assert.equal(headers.get('Origin'), 'https://www.pixiv.net');
+  assert.equal(headers.get('Content-Type'), 'application/x-www-form-urlencoded');
+  assert.equal(headers.get('X-CSRF-Token'), 'csrf');
+});
 test('images receive no session cookies or CSRF and reject writes', async () => {
   const { worker, requests } = harness();
   await worker.fetch(request('/img/test.jpg', { headers: { Cookie: 'PHPSESSID=test', 'X-Pixmix-Cookie': 'PHPSESSID=test', 'X-CSRF-Token': 'csrf' } }), env);

@@ -45,6 +45,46 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FeedActionsRegressionTest {
+    @Test fun accountChangesIsolateRemoteStateWithoutLosingFolders() {
+        val settings = MapSettings()
+        val bookmarks = LocalBookmarkStore(settings)
+        val likes = LocalLikeStore(settings)
+        bookmarks.useAccount("45")
+        likes.useAccount("45")
+        val folder = bookmarks.createFolder("Art")
+        bookmarks.setFolders(illust.id, setOf(folder.id), illust)
+        bookmarks.rememberPixivBookmark(illust.id, "987", private = true)
+        likes.markLiked(illust.id)
+        bookmarks.useAccount(null)
+        likes.useAccount("56")
+        assertFalse(likes.isLiked(illust.id))
+        assertNull(bookmarks.pixivBookmarkId(illust.id))
+        assertEquals(setOf(folder.id), bookmarks.foldersOf(illust.id))
+        likes.useAccount("45")
+        assertTrue(likes.isLiked(illust.id))
+    }
+
+    @Test fun likeWithoutStatusReadsBackTheDetailWithoutReplayingThePost() = withFixture({
+        jsonResponse("""{"error":false,"body":[]}""")
+    }) { fixture ->
+        fixture.controller.like("10")
+        advanceUntilIdle()
+        assertTrue(fixture.likes.isLiked("10"))
+        assertEquals(1, fixture.mutations.size)
+        assertEquals("/ajax/illust/10", fixture.engine.requestHistory.last().url.encodedPath)
+    }
+
+    @Test fun fastDoubleHeartSavesOnePublicPixivBookmarkAndNoLocalFolder() = withFixture({
+        jsonResponse("""{"error":false,"body":{"last_bookmark_id":"987"}}""")
+    }) { fixture ->
+        fixture.controller.addHeart(illust)
+        fixture.controller.addHeart(illust)
+        advanceUntilIdle()
+        assertEquals("/ajax/illusts/bookmarks/add", fixture.mutations.single().url.encodedPath)
+        assertEquals("987", fixture.bookmarks.pixivBookmarkId(illust.id))
+        assertTrue(fixture.bookmarks.foldersOf(illust.id).isEmpty())
+    }
+
     @Test fun anUnconfirmedLikeIsNotPersistedAndCanBeRetried() = withFixture({
         jsonResponse("""{"error":false,"body":{"is_liked":false}}""")
     }) { fixture ->
@@ -105,7 +145,8 @@ class FeedActionsRegressionTest {
             assertNull(fixture.bookmarks.state.value.pixivPrivate[illust.id])
             assertEquals(2, fixture.mutations.size)
             fixture.mutations.forEach {
-                assertEquals("987", bodyJson(it)["bookmark_id"]?.jsonPrimitive?.content)
+                assertEquals("application/x-www-form-urlencoded", it.body.contentType.toString().substringBefore(';'))
+                assertEquals("bookmark_id=987", (it.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
             }
         }
     }
@@ -179,7 +220,9 @@ class FeedActionsRegressionTest {
         val engine = MockEngine(MockEngineConfig().apply {
             dispatcher = StandardTestDispatcher(scope.testScheduler)
             addHandler { request ->
-                if (request.method == HttpMethod.Get) {
+                if (request.url.encodedPath == "/ajax/illust/10") {
+                    respond("""{"body":{"id":"10","likeData":true}}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                } else if (request.method == HttpMethod.Get) {
                     respond("<meta name='global-data' content='{&quot;token&quot;:&quot;test-csrf&quot;}'>")
                 } else {
                     mutations += request

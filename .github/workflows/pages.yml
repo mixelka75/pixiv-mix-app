@@ -21,28 +21,33 @@ concurrency:
 
 jobs:
   build:
-    name: Build wasmJs distribution
+    name: Build and test React web client
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-node@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
-      - name: Build :composeApp:webBrowserDistribution
-        # Optional repo vars PAGES_PROXY_BASE_URL / PAGES_PROXY_TOKEN bake the
-        # proxy defaults into the wasm bundle so the hosted site works on first
-        # load. They're not secrets — anything shipped to a public web bundle
-        # is visible to users; the worker token only gates rate-limit.
-        env:
-          PIXMIX_WEB_PROXY_BASE_URL: ${{ vars.PAGES_PROXY_BASE_URL }}
-          PIXMIX_WEB_PROXY_TOKEN: ${{ vars.PAGES_PROXY_TOKEN }}
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Test browser workflows
+        working-directory: web
         run: |
-          ./gradlew :composeApp:webBrowserDistribution --no-daemon \
-            "-Ppixmix.web.proxyBaseUrl=${PIXMIX_WEB_PROXY_BASE_URL}" \
-            "-Ppixmix.web.proxyToken=${PIXMIX_WEB_PROXY_TOKEN}"
+          npx playwright install --with-deps chromium
+          npm test
+
+      - name: Build React distribution
+        working-directory: web
+        # Both values are public in the bundle. Never add account credentials.
+        env:
+          VITE_PROXY_BASE_URL: ${{ vars.PAGES_PROXY_BASE_URL }}
+          VITE_PROXY_TOKEN: ${{ vars.PAGES_PROXY_TOKEN }}
+        run: npm run build
 
       - name: Stage Pages artifact
         env:
@@ -51,7 +56,7 @@ jobs:
           CUSTOM_DOMAIN: ${{ vars.PAGES_CUSTOM_DOMAIN }}
         run: |
           set -eu
-          src="composeApp/build/dist/web/productionExecutable"
+          src="web/dist"
           out="pages-out"
           mkdir -p "$out"
           cp -r "$src"/* "$out/"

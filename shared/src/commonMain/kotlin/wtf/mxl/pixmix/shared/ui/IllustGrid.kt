@@ -88,7 +88,7 @@ private fun IllustCell(
                 if (illust.xRestrict == XRestrict.R18) Badge("R-18", Modifier.align(Alignment.TopStart))
                 if (illust.xRestrict == XRestrict.R18G) Badge("R-18G", Modifier.align(Alignment.TopStart))
                 if (illust.pageCount > 1) Badge("${illust.pageCount} стр.", Modifier.align(Alignment.TopEnd))
-                BookmarkOverlayButton(
+                GridActions(
                     illust = illust,
                     actions = actions,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),

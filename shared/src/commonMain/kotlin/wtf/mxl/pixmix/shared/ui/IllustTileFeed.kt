@@ -87,13 +87,11 @@ fun IllustTileFeed(
     }
     // Web disables prefetch entirely (see FeedTuning); on Android/Desktop the
     // disk cache and OkHttp dedup absorb the request cost.
-    if (FEED_PREFETCH_ENABLED) {
-        LaunchedEffect(prefetchRange, items) {
-            prefetchRange.forEach { idx ->
-                if (idx in items.indices) {
-                    val url = items[idx].thumbnailUrl.toMasterPreviewUrl()
-                    imageLoader.enqueue(ImageRequest.Builder(context).data(url).build())
-                }
+    LaunchedEffect(prefetchRange, items) {
+        prefetchRange.forEach { idx ->
+            if (idx in items.indices) {
+                val url = items[idx].thumbnailUrl.toMasterPreviewUrl()
+                imageLoader.enqueue(ImageRequest.Builder(context).data(url).build())
             }
         }
     }

@@ -63,6 +63,13 @@ class RootComponent(
      *  (e.g. tag-click in IllustDetail jumps to Search tab inside Main). */
     private var mainRef: MainTabsComponent? = null
 
+    private fun useAccount(userId: String?) {
+        bookmarkStore.useAccount(userId)
+        likeStore.useAccount(userId)
+    }
+
+    init { useAccount(sessionStore.session.value?.userId) }
+
     val stack: Value<ChildStack<*, Child>> = childStack(
         source = nav,
         serializer = Config.serializer(),
@@ -77,6 +84,7 @@ class RootComponent(
         sessionStore.session
             .drop(1)
             .onEach { session ->
+                useAccount(session?.userId)
                 if (session != null) nav.replaceAll(Config.Main) else nav.replaceAll(Config.Login)
             }
             .launchIn(scope)
@@ -88,7 +96,7 @@ class RootComponent(
 
     /** Pop everything above Main, switch to Search tab and submit the tag query. */
     private fun openTagSearch(tag: String) {
-        nav.popWhile { it !is Config.Main }
+        nav.popWhile { it != Config.Main && it != Config.Guest }
         mainRef?.let { main ->
             main.select(Tab.Search)
             main.search.setQuery(tag)
@@ -99,11 +107,11 @@ class RootComponent(
     private fun createChild(config: Config, ctx: ComponentContext): Child = when (config) {
         Config.Login -> Child.Login(LoginComponent(ctx, sessionStore, cookies,
             onContinueWithoutLogin = {
-                if (stack.value.backStack.any { it.configuration == Config.Main }) nav.pop()
-                else nav.replaceAll(Config.Main)
+                if (stack.value.backStack.any { it.configuration == Config.Guest }) nav.pop()
+                else nav.replaceAll(Config.Guest)
             }))
 
-        Config.Main -> Child.Main(
+        Config.Main, Config.Guest -> Child.Main(
             MainTabsComponent(
                 // ↓ filled below; mainRef updated to point at the freshly built component
                 // so RootComponent.openTagSearch can drive it cross-screen.
@@ -112,6 +120,7 @@ class RootComponent(
                     HomeComponent(
                         componentContext = c,
                         discovery = discoveryRepo,
+                        ranking = rankingRepo,
                         sessionStore = sessionStore,
                         cookies = cookies,
                         prefs = prefs,
@@ -151,6 +160,7 @@ class RootComponent(
                     BookmarksComponent(
                         componentContext = c,
                         store = bookmarkStore,
+                        userId = sessionStore.session.value?.userId,
                         likeStore = likeStore,
                         illustRepo = illustRepo,
                         imageDownloader = imageDownloader,
@@ -201,6 +211,9 @@ class RootComponent(
     @Serializable
     sealed interface Config {
         @Serializable data object Login : Config
+        // Keep separate keys so signing in from the guest feed recreates
+        // all tab components with the authenticated user and fresh pages.
+        @Serializable data object Guest : Config
         @Serializable data object Main : Config
         @Serializable data class IllustDetail(val illustId: String) : Config
         @Serializable data class IllustViewer(val illustId: String, val startIndex: Int) : Config

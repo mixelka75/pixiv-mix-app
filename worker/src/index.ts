@@ -75,6 +75,7 @@ export default {
       upstreamHeaders.set("User-Agent", "Mozilla/5.0 (compatible; PixMix/0.2)");
     }
     if (isPixiv) {
+      if (req.method === "POST") upstreamHeaders.set("Origin", "https://" + PIXIV_HOST);
       const cookie = req.headers.get("X-Pixmix-Cookie") ?? req.headers.get("Cookie");
       if (cookie) upstreamHeaders.set("Cookie", cookie);
       const csrf = req.headers.get("X-CSRF-Token");

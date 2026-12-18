@@ -19,6 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -67,15 +71,26 @@ fun BookmarksScreen(component: BookmarksComponent, modifier: Modifier = Modifier
         selectedFolderId?.let { id -> data.folders.firstOrNull { it.id == id } }
     }
     val currentSort by component.sort.collectAsState()
+    val remote by component.remote.collectAsState()
+    val active = remote
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
           Column {
             GalleryHeader(
-                title = openFolder?.name ?: "Ваша коллекция",
-                subtitle = if (openFolder == null) "Любимые работы, собранные в папки"
+                title = openFolder?.name ?: "Закладки",
+                subtitle = if (active != null) "pixiv · " + artworkCount(active.total)
+                    else if (openFolder == null) "Локальные коллекции"
                     else "${artworkCount(data.itemsInFolder(openFolder.id))} в коллекции",
+                actions = {
+                    if (active != null) {
+                        IconButton(onClick = { component.loadPixiv(reset = true) }, enabled = !active.loading) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Обновить закладки")
+                        }
+                        GalleryLayoutToggle(layout, component::setLayout)
+                    }
+                },
                 leading = {
                     if (openFolder != null) {
                         IconButton(onClick = { component.back() }) {
@@ -84,6 +99,17 @@ fun BookmarksScreen(component: BookmarksComponent, modifier: Modifier = Modifier
                     }
                 },
             )
+            if (openFolder == null && component.userId != null) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(selected = active == null, onClick = { component.back() }, label = { Text("Коллекции") })
+                    FilterChip(selected = active?.private == false, onClick = { component.showPixiv(false) }, label = { Text("На pixiv") })
+                    FilterChip(selected = active?.private == true, onClick = { component.showPixiv(true) }, label = { Text("Приватные") })
+                }
+            }
             if (openFolder != null) {
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,7 +123,20 @@ fun BookmarksScreen(component: BookmarksComponent, modifier: Modifier = Modifier
         },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (openFolder == null) {
+            if (active != null) {
+                val removed by component.store.removed.collectAsState()
+                val visible = active.works.filterNot { it.id in removed }
+                FeedActionsHost(controller = component.actions) { actions ->
+                    key(active.private) {
+                        IllustCollection(
+                            items = visible, layout = layout, onClick = component::openIllust, actions = actions,
+                            loading = active.loading, error = active.error, hasMore = active.nextOffset != null,
+                            onLoadMore = component::morePixiv, onRetry = component::retryPixiv,
+                            emptyMessage = "Нет доступных закладок pixiv",
+                        )
+                    }
+                }
+            } else if (openFolder == null) {
                 FolderGrid(
                     data = data,
                     onOpen = component::openFolder,

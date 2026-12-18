@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +31,10 @@ import wtf.mxl.pixmix.shared.domain.model.IllustSummary
  */
 @Stable
 data class FeedActions(
+    val isSynced: (IllustSummary) -> Boolean,
+    val onHeart: (IllustSummary) -> Unit,
     val likedIds: Set<String>,
+    val pending: Set<String> = emptySet(),
     val bookmarkedIds: Set<String>,
     val onLike: (String) -> Unit,
     val onBookmarkClick: (IllustSummary) -> Unit,
@@ -41,6 +45,8 @@ data class FeedActions(
 
     companion object {
         val Noop = FeedActions(
+            isSynced = { false },
+            onHeart = {},
             likedIds = emptySet(),
             bookmarkedIds = emptySet(),
             onLike = {},
@@ -64,22 +70,17 @@ fun FeedCardActions(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        ActionIcon(
-            icon = if (actions.isLiked(illust.id)) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            tinted = actions.isLiked(illust.id),
-            description = "Like",
-            onClick = { actions.onLike(illust.id) },
-        )
+        HeartIcon(illust, actions, overlay = false)
         ActionIcon(
             icon = if (actions.isBookmarked(illust.id)) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
             tinted = actions.isBookmarked(illust.id),
-            description = "Bookmark",
+            description = "В коллекцию",
             onClick = { actions.onBookmarkClick(illust) },
         )
         ActionIcon(
             icon = Icons.Filled.Download,
             tinted = false,
-            description = "Download",
+            description = "Скачать",
             onClick = { actions.onDownloadClick(illust, currentPageIndex) },
         )
     }
@@ -103,54 +104,57 @@ fun TileOverlayActions(
             .padding(horizontal = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        OverlayIcon(
-            icon = if (actions.isLiked(illust.id)) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            tinted = actions.isLiked(illust.id),
-            description = "Like",
-            onClick = { actions.onLike(illust.id) },
-        )
-        OverlayIcon(
-            icon = if (actions.isBookmarked(illust.id)) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-            tinted = actions.isBookmarked(illust.id),
-            description = "Bookmark",
-            onClick = { actions.onBookmarkClick(illust) },
-        )
+        OverlayBookmarks(illust, actions)
         OverlayIcon(
             icon = Icons.Filled.Download,
             tinted = false,
-            description = "Download",
+            description = "Скачать",
             onClick = { actions.onDownloadClick(illust, currentPageIndex) },
         )
     }
 }
 
-/**
- * Single-icon overlay used in dense layouts (grid cells) where only the bookmark
- * action makes sense — the cell is too small for a full action row.
- */
 @Composable
-fun BookmarkOverlayButton(
+fun GridActions(
     illust: IllustSummary,
     actions: FeedActions,
     modifier: Modifier = Modifier,
 ) {
-    val bookmarked = actions.isBookmarked(illust.id)
-    androidx.compose.foundation.layout.Box(
-        modifier = modifier
-            .size(32.dp)
-            .clip(androidx.compose.foundation.shape.CircleShape)
-            .background(Color(0x99000000)),
+    Row(modifier.clip(RoundedCornerShape(50)).background(Color(0x99000000))) {
+        OverlayBookmarks(illust, actions)
+    }
+}
+
+@Composable
+private fun OverlayBookmarks(illust: IllustSummary, actions: FeedActions) {
+    HeartIcon(illust, actions, overlay = true)
+    val saved = actions.isBookmarked(illust.id)
+    OverlayIcon(
+        if (saved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+        saved, "В коллекцию",
+    ) { actions.onBookmarkClick(illust) }
+}
+
+@Composable
+private fun HeartIcon(illust: IllustSummary, actions: FeedActions, overlay: Boolean) {
+    val synced = actions.isSynced(illust)
+    val waiting = illust.id in actions.pending
+    val color = when {
+        synced -> Color(0xFFFF5876)
+        overlay -> Color.White
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    IconButton(
+        onClick = { actions.onHeart(illust) },
+        enabled = !waiting,
+        modifier = Modifier.size(if (overlay) 34.dp else 36.dp),
     ) {
-        IconButton(
-            onClick = { actions.onBookmarkClick(illust) },
-            modifier = Modifier.size(32.dp),
-        ) {
-            Icon(
-                imageVector = if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                contentDescription = "Bookmark",
-                tint = if (bookmarked) MaterialTheme.colorScheme.primary else Color.White,
-            )
-        }
+        if (waiting) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = color, strokeWidth = 2.dp)
+        else Icon(
+            imageVector = if (synced) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            contentDescription = if (synced) "Изменить закладку pixiv" else "В публичные закладки pixiv",
+            tint = color,
+        )
     }
 }
 

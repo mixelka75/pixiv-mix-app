@@ -26,10 +26,34 @@
 
 ---
 
+## Веб-клиент
+
+Для веб-клиента нужен Node.js 24. Команды выполняются из корня проекта.
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+```bash
+npx playwright install chromium
+npm test
+npm run build
+npm run preview
+```
+
+Vite локально проксирует `/pixiv/` и `/img/`. Браузерные тесты запускают собранный клиент с тестовыми ответами. Для установленного Chrome можно выполнить `PLAYWRIGHT_CHANNEL=chrome npm test`.
+
+Для статического хостинга опубликуйте `web/dist`. Задайте `VITE_PROXY_BASE_URL` и `VITE_PROXY_TOKEN` при сборке или введите адрес и токен в настройках приложения. GitHub Pages берёт значения из переменных репозитория `PAGES_PROXY_BASE_URL` и `PAGES_PROXY_TOKEN`. Оба значения публичны. Никогда не передавайте в сборку PHPSESSID. При публикации на прежнем домене клиент прочитает сохранённые в браузере коллекции и сессию.
+
+---
+
 ## Структура проекта
 
 ```
 .
+├── web/                                 React, TypeScript, Vite, Playwright
 ├── composeApp/                          точки входа и платформенные манифесты
 │   ├── androidMain/                     MainActivity, Application, AndroidManifest
 │   └── desktopMain/                     Main.kt с singleWindowApplication
@@ -38,13 +62,13 @@
 │       ├── commonMain/                  domain, data, network, UI, navigation, DI
 │       ├── androidMain/                 Android actuals (WebView, EncryptedSharedPreferences, Telephoto, OkHttp)
 │       └── desktopMain/                 Desktop actuals (системный браузер, java.util.prefs, gesture-based zoom, OkHttp)
-├── deploy/nginx/pixmix.mxl.wtf.conf     самодостаточный шаблон reverse-прокси
+├── deploy/nginx/api.pixiv.mxl.wtf.conf     самодостаточный шаблон reverse-прокси
 └── .github/workflows/release.yml        CI/CD — собирает и публикует релиз по тегу
 ```
 
 Компоненты:
-- **Сеть**: один Ktor `HttpClient` с кастомным `HttpSend`-интерсептором, который вешает куки и опционально переписывает URL под прокси. Coil 3 переиспользует тот же клиент через `KtorNetworkFetcherFactory`, поэтому картинки наследуют куки, `Referer`, прокси и дисковый кэш.
-- **Навигация**: Decompose. `RootComponent` владеет `StackNavigation<Config>`: `Login → Main → IllustDetail → IllustViewer`. Табы (`home`, `search`, `ranking`, `settings`) живут одновременно — это сохраняет скролл и состояние при переключении.
+- **Сеть**: один Ktor `HttpClient` с кастомным `HttpSend`-интерсептором, который вешает куки и опционально переписывает URL под прокси. Coil 3 переиспользует тот же клиент через `KtorNetworkFetcherFactory`, поэтому картинки загружаются без сессионных cookie и используют `Referer`, прокси и дисковый кэш.
+- **Навигация**: Decompose. `RootComponent` владеет `StackNavigation<Config>`: `Login → Main → IllustDetail → IllustViewer`. Табы (`home`, `search`, `bookmarks`, `ranking`, `settings`) живут одновременно — это сохраняет скролл и состояние при переключении.
 - **Авторизация**: WebView (Android) или системный браузер (Desktop) → куки кладутся в `PersistentCookiesStorage`, ключ — `https://www.pixiv.net/`, поэтому переключение прокси не сбрасывает сессию.
 - **Адаптивный UI**: `MainTabsScreen` сам выбирает `BottomNavigation` (<720dp) или `NavigationRail` (≥720dp). Сетки — `GridCells.Adaptive(140.dp)`; лента кладёт `LazyColumn` в `widthIn(max = 720.dp)` и центрирует.
 
@@ -99,7 +123,7 @@ adb shell am start -n wtf.mxl.pixmix.debug/wtf.mxl.pixmix.MainActivity
 | `ANDROID_KEYSTORE_PASSWORD` | Пароль keystore. |
 | `ANDROID_KEY_PASSWORD` | Пароль ключа. **Для PKCS12 (дефолт с JDK 9) обязан совпадать с паролем keystore** — `keytool` игнорирует `-keypass` при создании. |
 
-Для release нужны все четыре параметра подписи. При отсутствии секретов сборка останавливается, вместо того чтобы незаметно подменять релиз debug- или неподписанным APK. Воркфлоу сверяет сертификат с опубликованным v0.4.2, проверяет сохранение `wtf.mxl.pixmix` и требует versionCode выше 10. Для локальной разработки используйте `assembleDebug`. При обновлении сохраняйте прежний release-ключ: смена ключа нарушит совместимость обновления Android.
+Для release нужны все четыре параметра подписи. При отсутствии секретов сборка останавливается, вместо того чтобы незаметно подменять релиз debug- или неподписанным APK. Воркфлоу сверяет сертификат с опубликованным v0.4.2, проверяет сохранение `wtf.mxl.pixmix` и требует versionCode выше 11. Для локальной разработки используйте `assembleDebug`. При обновлении сохраняйте прежний release-ключ: смена ключа нарушит совместимость обновления Android.
 
 Сгенерировать новый keystore:
 ```bash
@@ -142,11 +166,11 @@ ufw allow 'Nginx Full'
 ufw --force enable
 
 # 3. забираем шаблон nginx из репы
-curl -fsSL https://raw.githubusercontent.com/mixelka75/pixiv-mix-app/main/deploy/nginx/pixmix.mxl.wtf.conf \
+curl -fsSL https://raw.githubusercontent.com/mixelka75/pixiv-mix-app/main/deploy/nginx/api.pixiv.mxl.wtf.conf \
   -o /etc/nginx/sites-available/pixmix.твой-домен.conf
 
 # 4. подменяем домен на свой
-sed -i 's|pixmix.mxl.wtf|pixmix.твой-домен|g' /etc/nginx/sites-available/pixmix.твой-домен.conf
+sed -i 's|api.pixiv.mxl.wtf|pixmix.твой-домен|g' /etc/nginx/sites-available/pixmix.твой-домен.conf
 
 # 5. генерим длинный токен и вшиваем в конфиг
 TOKEN=$(openssl rand -hex 32) && echo "TOKEN: $TOKEN"     # сохрани!

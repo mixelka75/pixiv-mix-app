@@ -92,8 +92,8 @@ private fun ModeBar(
     Surface(color = MaterialTheme.colorScheme.background) {
         Column {
             GalleryHeader(
-                title = "Для вас",
-                subtitle = "Найдите то, что вдохновляет",
+                title = if (loggedIn) "Для вас" else "Популярное сегодня",
+                subtitle = if (loggedIn) "Рекомендации pixiv" else "Войдите для персональных рекомендаций",
                 actions = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onRefresh) {
@@ -111,7 +111,8 @@ private fun ModeBar(
             )
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                ModeChips(current, onSelect, modifier = Modifier.weight(1f))
+                if (loggedIn) ModeChips(current, onSelect, modifier = Modifier.weight(1f))
+                else Text("Дневной рейтинг", modifier = Modifier.weight(1f))
                 GalleryLayoutToggle(layout, onLayoutChange)
             }
         }
