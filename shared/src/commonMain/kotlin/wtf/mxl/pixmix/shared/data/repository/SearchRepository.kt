@@ -25,10 +25,11 @@ class SearchRepository(private val api: PixivAjaxApi) {
         val env = api.searchArtworks(keyword, page = page, mode = mode, order = order)
         if (env.error || env.body == null) error(env.message.ifBlank { "search failed" })
         val section = env.body.illustManga
+        val matching = section.data.filter { mode.accepts(it.xRestrict) }
         SearchPage(
-            items = section.data.map { it.toDomain() },
+            items = matching.map { it.toDomain() },
             nextPage = when {
-                section.data.isEmpty() -> null
+                matching.isEmpty() -> null
                 section.lastPage > 0 && page >= section.lastPage -> null
                 else -> page + 1
             },

@@ -24,7 +24,16 @@ import wtf.mxl.pixmix.shared.data.api.dto.RecommendInitBody
 import wtf.mxl.pixmix.shared.data.api.dto.SearchArtworksBody
 import wtf.mxl.pixmix.shared.network.csrf.CsrfTokenProvider
 
-enum class FeedMode(val wire: String) { Safe("safe"), All("all"), R18("r18") }
+enum class FeedMode(val wire: String) {
+    Safe("safe"), All("all"), R18("r18");
+
+    // Discovery can fall back to ordinary results even for mode=r18.
+    fun accepts(xRestrict: Int): Boolean = when (this) {
+        Safe -> xRestrict == 0
+        All -> true
+        R18 -> xRestrict == 1 || xRestrict == 2
+    }
+}
 
 @Serializable
 data class BookmarksBody(val works: List<IllustThumbnailDto>, val total: Int)

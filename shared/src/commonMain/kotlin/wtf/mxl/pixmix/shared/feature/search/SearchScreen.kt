@@ -116,6 +116,7 @@ fun SearchScreen(component: SearchComponent, modifier: Modifier = Modifier) {
                     loading = state.loading,
                     error = state.error,
                     emptyMessage = if (state.query.isBlank()) "Введите тег или название"
+                        else if (state.mode == FeedMode.R18) "Работ 18+ не найдено. Проверьте тег и настройки показа R-18 на сайте pixiv."
                         else "Ничего не найдено. Попробуйте другой тег или название.",
                     emptyIcon = Icons.Filled.Search,
                     hasMore = !state.endReached,

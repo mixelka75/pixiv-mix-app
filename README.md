@@ -36,11 +36,13 @@ No ads, no web wrapper, no Electron — just your art feed.
 Just open **<https://pixiv.mxl.wtf/>** in any modern browser — browse daily rankings, search tags and save local collections as a guest. Sign in for recommendations, likes and pixiv bookmarks.
 The web client includes masonry, grid and feed views, browsing history and multipage ZIP downloads.
 
+After you sign in, the feed shows pixiv Discovery recommendations. Choose general audiences, all works, or 18+ only above the gallery. These filters respect your [pixiv display settings](https://www.pixiv.net/settings/viewing).
+
 ---
 
 ## Install (native)
 
-Grab the file for your platform from the [latest release](https://github.com/mixelka75/pixiv-mix-app/releases/latest) (file names below are from `v0.6.0`; the version numbers in filenames change each release):
+Grab the file for your platform from the [latest release](https://github.com/mixelka75/pixiv-mix-app/releases/latest) (file names below are from `v0.6.1`; the version numbers in filenames change each release):
 
 | Platform | File | What to do |
 |---|---|---|

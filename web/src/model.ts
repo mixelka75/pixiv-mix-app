@@ -73,7 +73,7 @@ export const periods = [
   ['daily', 'За день'], ['weekly', 'За неделю'], ['monthly', 'За месяц'],
   ['rookie', 'Новички'], ['original', 'Оригинальные'], ['daily_r18', '18+ за день'], ['weekly_r18', '18+ за неделю'],
 ]
-export const modes = [['safe', 'Без 18+'], ['all', 'Все, включая 18+'], ['r18', 'Только 18+']]
+export const modes = [['safe', 'Без 18+'], ['all', 'Все вместе'], ['r18', 'Только 18+']] as const
 export const orders = [['date_d', 'Сначала новые'], ['date', 'Сначала старые'], ['popular_d', 'По популярности']]
 export const initialFilter: Filter = {
   source: 'home', mode: 'safe', tag: '', period: 'daily', content: 'all', order: 'date_d', folder: 'local',

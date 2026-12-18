@@ -78,6 +78,37 @@ test('heart matches the browser request, keeps session off images and deletes by
   expect(errors).toEqual([])
 })
 
+test('Discovery enforces all three age modes even if pixiv ignores mode', async ({ page }) => {
+  await setup(page)
+  await page.setViewportSize({ width: 360, height: 760 })
+  const requests: string[] = []
+  await page.route('**/pixiv/ajax/discovery/artworks?*', route => {
+    requests.push(new URL(route.request().url()).searchParams.get('mode')!)
+    const illust = [work, { ...work, id: '18', xRestrict: 1 }, { ...work, id: '19', xRestrict: 2 }]
+    return route.fulfill({ json: { error: false, body: { thumbnails: { illust } } } })
+  })
+  await page.goto('/')
+  const articles = page.locator('article')
+  const age = page.getByRole('group', { name: 'Возраст' })
+  await expect(articles).toHaveCount(1)
+  await expect(age.getByText('Без 18+')).toHaveAttribute('aria-pressed', 'true')
+  await age.getByText('Все вместе').click()
+  await expect(articles).toHaveCount(3)
+  await age.getByText('Только 18+').click()
+  await expect(articles).toHaveCount(2)
+  expect([...new Set(requests)]).toEqual(['safe', 'all', 'r18'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+})
+
+test('Discovery explains a restricted result and stops paging', async ({ page }) => {
+  const { reads } = await setup(page)
+  await page.goto('/')
+  await page.getByText('Только 18+').click()
+  await expect(page.getByText('Pixiv не вернул работ 18+')).toBeVisible()
+  await expect(page.locator('article')).toHaveCount(0)
+  expect(reads.filter(r => r.includes('mode=r18'))).toHaveLength(1)
+})
+
 test('anonymous feed, legacy collections and local folder changes survive reload', async ({ page }) => {
   const { posts, reads } = await setup(page, false)
   await page.addInitScript(() => localStorage.setItem('local_bookmarks_v1', JSON.stringify({
@@ -86,6 +117,9 @@ test('anonymous feed, legacy collections and local folder changes survive reload
       title: 'Waterfall', kind: 'Illust', xRestrict: 'Safe', width: 800, height: 1000, pageCount: 2 } },
   })))
   await page.goto('/')
+  await page.getByText('Войти для доступа к фильтру 18+').click()
+  await expect(page.getByLabel('PHPSESSID')).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.locator('article .heart').click()
   await expect(page.getByLabel('PHPSESSID')).toBeVisible()
   await page.keyboard.press('Escape')

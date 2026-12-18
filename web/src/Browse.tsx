@@ -125,7 +125,7 @@ export function Browse({ tab, tag, navigate, recent, clear }: Props) {
     ['local', 'Коллекции'], ...(!guest ? [['public', 'На pixiv'], ['private', 'Приватные']] : []),
     ...library.folders.map(v => [v.id, v.name]),
   ] : types
-  const showAge = personalized || source === 'search'
+  const showAge = source === 'home' || source === 'search'
   return <>
     <Header tab={source} tag={tag} navigate={navigate}/>
     <main className="wrap">
@@ -150,7 +150,12 @@ export function Browse({ tab, tag, navigate, recent, clear }: Props) {
         <div className="filters">
           {source === 'ranking' && <Select label="Период" value={f.period} options={guest ? periods.slice(0, 5) : periods} change={period => filter({ period })}/>}
           {source === 'search' && <Select label="Сортировка" value={f.order} options={orders} change={order => filter({ order })}/>}
-          {showAge && !guest && <Select label="Возраст" value={f.mode} options={modes} change={mode => filter({ mode: mode as Filter['mode'] })}/>}
+          {showAge && (guest
+            ? <button className="text" onClick={() => overlay({ kind: 'login' })}>Войти для доступа к фильтру 18+</button>
+            : <div className="age-filter" role="group" aria-label="Возраст">
+                {modes.map(([mode, label]) => <button key={mode} aria-pressed={mode === f.mode}
+                  onClick={() => filter({ mode })}>{label}</button>)}
+              </div>)}
           {local && <Select label="Сортировка" value={sort} options={[['Newest', 'Сначала новые'], ['Oldest', 'Сначала старые'], ['Name', 'По названию']]}
             change={v => { setSort(v); localStorage.setItem('bookmark_sort', v) }}/>}
           {guest && local && <button className="text" onClick={() => overlay({ kind: 'login' })}>Войти в pixiv</button>}
@@ -160,7 +165,11 @@ export function Browse({ tab, tag, navigate, recent, clear }: Props) {
         isFetching ? <div className="skeletons">{Array.from({ length: 10 }, (_, i) => <div key={i} className="shimmer"/>)}</div> :
         !isError && <div className="empty">
           {local ? <><Bookmark size={36}/><strong>В коллекции пока нет работ</strong><span>Нажмите на значок закладки под иллюстрацией, чтобы сохранить её здесь.</span></>
-            : historyView ? <><History size={36}/><strong>Здесь появятся просмотренные работы</strong></> :
+            : historyView ? <><History size={36}/><strong>Здесь появятся просмотренные работы</strong></>
+            : showAge && f.mode === 'r18' && !feed.data?.pages.some(p => p.works.length) ? <>
+                <strong>Pixiv не вернул работ 18+</strong>
+                <a href="https://www.pixiv.net/settings/viewing" target="_blank" rel="noreferrer">Проверить настройки показа R-18 на pixiv</a>
+              </> :
               <strong>Работ не найдено</strong>}
           {(local || historyView) && <button className="button primary" onClick={() => navigate('home')}>Перейти в ленту</button>}
         </div>}

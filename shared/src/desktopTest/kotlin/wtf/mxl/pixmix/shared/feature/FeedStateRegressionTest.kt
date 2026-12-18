@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import wtf.mxl.pixmix.shared.auth.SessionStore
+import wtf.mxl.pixmix.shared.data.api.FeedMode
 import wtf.mxl.pixmix.shared.data.api.PixivAjaxApi
 import wtf.mxl.pixmix.shared.data.local.LocalBookmarkStore
 import wtf.mxl.pixmix.shared.data.local.LocalLikeStore
@@ -275,6 +276,32 @@ class FeedStateRegressionTest {
             advanceUntilIdle()
             assertEquals(listOf("7"), home.state.value.items.map { it.id })
             assertTrue(home.state.value.endReached)
+        }
+    }
+
+    @Test
+    fun discoveryChecksAgeLabelsEvenWhenPixivIgnoresTheRequestedMode() {
+        val modes = mutableListOf<String?>()
+        withFixture({ req ->
+            modes += req.url.parameters["mode"]
+            val works = if (modes.size == 4) """{"id":"4","xRestrict":0}""" else
+                """{"id":"1","xRestrict":0},{"id":"2","xRestrict":1},{"id":"3","xRestrict":2}"""
+            jsonResponse("""{"body":{"thumbnails":{"illust":[$works]}}}""")
+        }) { fixture ->
+            val home = fixture.home()
+            advanceUntilIdle()
+            assertEquals(listOf("1"), home.state.value.items.map { it.id })
+            home.setMode(FeedMode.All)
+            advanceUntilIdle()
+            assertEquals(listOf("1","2","3"), home.state.value.items.map { it.id })
+            home.setMode(FeedMode.R18)
+            advanceUntilIdle()
+            assertEquals(listOf("2","3"), home.state.value.items.map { it.id })
+            home.refresh()
+            advanceUntilIdle()
+            assertTrue(home.state.value.items.isEmpty())
+            assertTrue(home.state.value.endReached)
+            assertEquals(listOf("safe","all","r18","r18"), modes.toList())
         }
     }
 

@@ -2,6 +2,14 @@ import type { Batch, Bookmark, Cursor, Detail, DetailResponse, Filter, RankingIt
 import { fromRanking, unique } from './model'
 import type { Config } from './storage'
 
+// Discovery can return ordinary works for mode=r18 when the account
+// restricts what can be displayed. Check the actual labels before rendering.
+function ageMatches(items: Work[], mode: Filter['mode']) {
+  const works = unique(items)
+  if (mode === 'all') return works
+  return works.filter(w => mode === 'safe' ? w.xRestrict === 0 : w.xRestrict === 1 || w.xRestrict === 2)
+}
+
 class StatusError extends Error {
   constructor(public status: number) {
     super(({
@@ -159,12 +167,13 @@ export class Pixiv {
         `ajax/search/artworks/${encodeURIComponent(f.tag)}?${params}`, signal)
       const section = data.illustManga
       const more = page < (section.lastPage || Math.ceil(section.total / 60))
-      return { works: unique(section.data), next: more && section.data.length ? { page: page + 1 } : undefined }
+      const works = ageMatches(section.data, f.mode)
+      return { works, next: more && works.length ? { page: page + 1 } : undefined }
     }
     if (f.source === 'home' && this.user) {
       const data = await this.json<{ thumbnails: { illust: Work[] } }>(
         `ajax/discovery/artworks?mode=${f.mode}&limit=60&lang=en`, signal)
-      const works = unique(data.thumbnails.illust)
+      const works = ageMatches(data.thumbnails.illust, f.mode)
       return { works, next: works.length ? { page: page + 1 } : undefined }
     }
     const mode = f.source === 'home' ? 'daily' : f.period

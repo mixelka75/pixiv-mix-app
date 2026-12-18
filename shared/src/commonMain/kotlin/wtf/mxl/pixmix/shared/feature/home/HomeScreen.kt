@@ -66,7 +66,9 @@ fun HomeScreen(component: HomeComponent, modifier: Modifier = Modifier) {
                     layout = layout,
                     loading = state.loading,
                     error = state.error,
-                    emptyMessage = "Иллюстраций пока нет. Обновите ленту.",
+                    emptyMessage = if (state.mode == FeedMode.R18)
+                        "Pixiv не вернул работ 18+. Проверьте настройки показа R-18 на сайте pixiv."
+                    else "Иллюстраций пока нет. Обновите ленту.",
                     hasMore = !state.endReached,
                     onClick = component::openIllust,
                     onLoadMore = component::loadMore,
@@ -93,7 +95,7 @@ private fun ModeBar(
         Column {
             GalleryHeader(
                 title = if (loggedIn) "Для вас" else "Популярное сегодня",
-                subtitle = if (loggedIn) "Рекомендации pixiv" else "Войдите для персональных рекомендаций",
+                subtitle = if (loggedIn) "Discovery pixiv" else "Войдите для рекомендаций и фильтра 18+",
                 actions = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onRefresh) {

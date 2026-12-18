@@ -10,6 +10,6 @@ class DiscoveryRepository(private val api: PixivAjaxApi) {
     suspend fun discover(mode: FeedMode, limit: Int = 60): Result<List<IllustSummary>> = wtf.mxl.pixmix.shared.util.runCoroutineCatching {
         val env = api.discovery(mode, limit)
         if (env.error || env.body == null) error(env.message.ifBlank { "pixiv returned error" })
-        env.body.thumbnails.illust.map { it.toDomain() }
+        env.body.thumbnails.illust.filter { mode.accepts(it.xRestrict) }.map { it.toDomain() }
     }
 }

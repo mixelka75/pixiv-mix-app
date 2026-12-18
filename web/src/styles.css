@@ -89,8 +89,12 @@ kbd { border: 1px solid color-mix(in srgb, var(--dim) 25%, transparent); font-si
 }
 .chips button:hover { background: var(--raised); color: var(--text) }
 .chips button[aria-pressed=true] { background: var(--text); color: var(--bg) }
-.filters { flex-shrink: 0 }
+.filters { flex-shrink: 0; max-width: 100% }
 .filters:empty { display: none }
+.age-filter { display: inline-flex; gap: 2px; padding: 3px; border-radius: 22px; background: var(--surface) }
+.age-filter button { min-height: 32px; border-radius: 18px; padding: 4px 12px; font-size: 13px; color: var(--dim) }
+.age-filter button:hover { color: var(--text) }
+.age-filter button[aria-pressed=true] { color: var(--text); background: var(--raised); box-shadow: 0 1px 5px #0001 }
 .select { position: relative }
 .select select { appearance: none; padding-right: 34px; cursor: pointer; height: 36px; font-size: 13px; font-weight: 700 }
 .select svg { position: absolute; width: 16px; height: 16px; top: 10px; right: 10px; pointer-events: none }
@@ -212,6 +216,7 @@ input[type=checkbox] { width: 18px; height: 18px; flex-shrink: 0; accent-color: 
   .search { max-width: 26vw }
 }
 @media (max-width: 920px) {
+  .age-filter button { font-size: 12px; padding-inline: 9px }
   .wrap { width: calc(100% - 36px) }
   .header-inner { height: 66px }
   .search { max-width: none; width: auto; flex: 1 }
