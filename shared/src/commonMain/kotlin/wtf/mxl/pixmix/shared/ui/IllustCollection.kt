@@ -2,7 +2,6 @@ package wtf.mxl.pixmix.shared.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,10 +18,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import wtf.mxl.pixmix.shared.domain.model.IllustSummary
 import wtf.mxl.pixmix.shared.prefs.FeedLayout
@@ -63,23 +62,18 @@ fun IllustCollection(
                             onEndReached = loadMore,
                             actions = actions,
                         )
-                        FeedLayout.Feed -> BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                            if (maxWidth >= WIDE_FEED_BREAKPOINT) {
-                                IllustTileFeed(
-                                    items = items,
-                                    onClick = onClick,
-                                    onEndReached = loadMore,
-                                    actions = actions,
-                                )
-                            } else {
-                                IllustFeed(
-                                    items = items,
-                                    onClick = onClick,
-                                    onEndReached = loadMore,
-                                    actions = actions,
-                                )
-                            }
-                        }
+                        FeedLayout.Masonry -> IllustTileFeed(
+                            items = items,
+                            onClick = onClick,
+                            onEndReached = loadMore,
+                            actions = actions,
+                        )
+                        FeedLayout.Feed -> IllustFeed(
+                            items = items,
+                            onClick = onClick,
+                            onEndReached = loadMore,
+                            actions = actions,
+                        )
                     }
                 }
             }

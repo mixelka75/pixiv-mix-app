@@ -35,10 +35,11 @@ function Settings({ login }: { login: boolean }) {
     location.replace(location.pathname)
   }
   if (login) return <>
-    <h2>{api.user ? 'Аккаунт pixiv' : 'Войти в pixiv'}</h2>
-    {api.user && <p>Вы вошли как <b>#{api.user}</b></p>}
-    <a target="_blank" rel="noreferrer" href="https://www.pixiv.net/">Открыть pixiv.net <ExternalLink size={15}/></a>
-    <p>Войдите на сайте pixiv. В инструментах разработчика откройте Cookies для www.pixiv.net и скопируйте значение PHPSESSID.</p>
+    <div>
+      <h2>{api.user ? 'Аккаунт pixiv' : 'Ваша лента pixiv'}</h2>
+      {api.user ? <p>Вы вошли как <b>#{api.user}</b></p> :
+        <p>Войдите, чтобы видеть рекомендации Discovery, оценивать работы и сохранять закладки.</p>}
+    </div>
     <form onSubmit={e => {
       e.preventDefault()
       void op.run(async () => {
@@ -52,6 +53,11 @@ function Settings({ login }: { login: boolean }) {
       })
     }}>
       <label>PHPSESSID<input type="password" autoComplete="off" placeholder="12345678_…" required value={value} onChange={e => setValue(e.target.value)}/></label>
+      <details>
+        <summary>Где найти PHPSESSID?</summary>
+        <p>Войдите на <a target="_blank" rel="noreferrer" href="https://www.pixiv.net/">pixiv.net <ExternalLink size={14}/></a>.
+          В инструментах разработчика браузера откройте Cookies для www.pixiv.net и скопируйте значение PHPSESSID.</p>
+      </details>
       <p className="hint">{destination ? `Сессия сохранится в этом браузере и будет передаваться через ${destination}. Используйте только доверенный прокси.` : 'Сначала настройте подключение к pixiv.'}</p>
       {op.status}
       <button className="button primary" disabled={!destination || op.busy}>{op.busy && <LoaderCircle className="spin"/>}{api.user ? 'Обновить сессию' : 'Войти'}</button>

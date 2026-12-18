@@ -51,8 +51,8 @@ android {
         applicationId = "wtf.mxl.pixmix"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.6.1"
+        versionCode = 14
+        versionName = "0.7.0"
     }
 
     signingConfigs {
@@ -103,14 +103,14 @@ compose.desktop {
             }
             targetFormats(*formats)
             packageName = "PixMix"
-            packageVersion = "0.6.1"
+            packageVersion = "0.7.0"
             linux {
                 iconFile.set(project.file("src/desktopMain/resources/icon.png"))
             }
             macOS {
                 iconFile.set(project.file("src/desktopMain/resources/icon.png"))
                 // jpackage rejects MAJOR=0 for .dmg; override only for macOS.
-                packageVersion = "1.6.1"
+                packageVersion = "1.7.0"
             }
             windows {
                 iconFile.set(project.file("src/desktopMain/resources/icon.png"))

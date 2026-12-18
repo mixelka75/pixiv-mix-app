@@ -2,33 +2,41 @@ package wtf.mxl.pixmix.shared.feature.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.contentDescription
 import wtf.mxl.pixmix.shared.prefs.FeedLayout
 import wtf.mxl.pixmix.shared.prefs.ThemeMode
+import wtf.mxl.pixmix.shared.ui.icon
+import wtf.mxl.pixmix.shared.ui.title
 
 @Composable
-fun SettingsScreen(component: SettingsComponent, modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    component: SettingsComponent,
+    signedIn: Boolean,
+    onSignIn: () -> Unit,
+    onLogout: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val layout by component.layout.collectAsState()
     val proxy by component.proxy.collectAsState()
     val themeMode by component.themeMode.collectAsState()
@@ -36,29 +44,48 @@ fun SettingsScreen(component: SettingsComponent, modifier: Modifier = Modifier) 
     var tokenVisible by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     val validation = proxyError(draftProxy)
+    var confirmLogout by remember { mutableStateOf(false) }
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("Выйти из pixiv?") },
+            text = { Text("Локальные коллекции останутся на этом устройстве.") },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Отмена") } },
+            confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout() }) { Text("Выйти") } },
+        )
+    }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 820.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ВАШЕ ПРОСТРАНСТВО", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                Text("Настройте свой уголок", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Text("Несколько настроек, чтобы смотреть искусство было ещё приятнее.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Настройки", style = MaterialTheme.typography.headlineMedium)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                wtf.mxl.pixmix.shared.ui.PixMixMark()
+                Column(Modifier.weight(1f)) {
+                    Text("Аккаунт pixiv", style = MaterialTheme.typography.titleMedium)
+                    Text(if (signedIn) "Подключён" else "Гостевой режим", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (signedIn) {
+                    TextButton(onClick = { confirmLogout = true }) { Text("Выйти") }
+                } else {
+                    FilledTonalButton(onClick = onSignIn) { Text("Войти") }
+                }
             }
-            SettingsSection(Icons.Filled.GridView, "Как смотреть", "Выберите удобный формат.") {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FeedLayout.entries.forEach { option ->
-                        ChoiceCard(selected = option == layout, onClick = { component.setLayout(option) }, modifier = Modifier.weight(1f)) {
-                            Icon(if (option == FeedLayout.Grid) Icons.Filled.GridView else Icons.AutoMirrored.Filled.ViewList,
-                                contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                            Text(if (option == FeedLayout.Grid) "Галерея" else "Лента", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(if (option == FeedLayout.Grid) "Больше работ на экране" else "Крупно, во всех деталях", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+            SettingsSection(Icons.Filled.GridView, "Вид ленты", "Формат работ в ленте, поиске и закладках.") {
+                FeedLayout.entries.forEach { option ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(selected = option == layout, role = Role.RadioButton, onClick = { component.setLayout(option) }).heightIn(min = 40.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(option.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(option.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        RadioButton(selected = option == layout, onClick = null)
                     }
                 }
             }
-            SettingsSection(Icons.Filled.Palette, "Настроение", "Комфорт для глаз — днём и вечером.") {
+            SettingsSection(Icons.Filled.Palette, "Тема", "Авто повторяет оформление устройства.") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { option ->
                         ChoiceCard(selected = option == themeMode, onClick = { component.setThemeMode(option) }, modifier = Modifier.weight(1f)) {
@@ -135,6 +162,6 @@ private fun ChoiceCard(selected: Boolean, onClick: () -> Unit, modifier: Modifie
         color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.background,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.semantics { this.selected = selected }) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        Column(Modifier.padding(horizontal = 4.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }

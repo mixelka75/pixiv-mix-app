@@ -123,7 +123,7 @@ The `android` job signs the release APK if these repository secrets are set:
 | `ANDROID_KEYSTORE_PASSWORD` | Store password. |
 | `ANDROID_KEY_PASSWORD` | Key password. **For PKCS12 keystores (default since JDK 9), this must equal the store password** — keytool ignores `-keypass` at creation time. |
 
-Release packaging requires all four signing variables. Missing signing secrets stop the release instead of silently substituting a debug or unsigned APK. The workflow checks the signing certificate against the published v0.4.2 certificate, preserves `wtf.mxl.pixmix`, and requires a versionCode above 12. Use `assembleDebug` for local development. Keep the existing release key when updating; generating a new key would break Android update compatibility.
+Release packaging requires all four signing variables. Missing signing secrets stop the release instead of silently substituting a debug or unsigned APK. The workflow checks the signing certificate against the published v0.4.2 certificate, preserves `wtf.mxl.pixmix`, and requires a versionCode above 13. Use `assembleDebug` for local development. Keep the existing release key when updating; generating a new key would break Android update compatibility.
 
 To generate a fresh keystore:
 ```bash

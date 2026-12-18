@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class FeedLayout { Grid, Feed }
+enum class FeedLayout { Masonry, Grid, Feed }
 enum class ThemeMode { System, Light, Dark }
 enum class BookmarkSort { Newest, Oldest, Name }
 
@@ -80,8 +80,8 @@ class UserPrefs(private val settings: Settings) {
     }
 
     private fun loadLayout(): FeedLayout = runCatching {
-        FeedLayout.valueOf(settings.getString(KEY_FEED_LAYOUT, FeedLayout.Grid.name))
-    }.getOrDefault(FeedLayout.Grid)
+        FeedLayout.valueOf(settings.getString(KEY_FEED_LAYOUT, FeedLayout.Masonry.name))
+    }.getOrDefault(FeedLayout.Masonry)
 
     private fun loadTheme(): ThemeMode = runCatching {
         ThemeMode.valueOf(settings.getString(KEY_THEME_MODE, ThemeMode.System.name))

@@ -107,8 +107,8 @@ fun IllustFeed(
         val cardHeight = maxHeight
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 900.dp),
+                .widthIn(max = 900.dp)
+                .fillMaxSize(),
             state = state,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(2.dp),

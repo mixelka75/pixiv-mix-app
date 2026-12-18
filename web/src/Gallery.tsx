@@ -4,7 +4,7 @@ import { Bookmark, ChevronLeft, ChevronRight, Download, Heart, ImageOff, Layers,
 import { type Layout, useApp } from './context'
 import { preview, type Work } from './model'
 
-export function useVisible<T extends HTMLElement>(distance = 450) {
+function useVisible<T extends HTMLElement>(distance: number) {
   const ref = useRef<T>(null)
   const [visible, setVisible] = useState(false)
   useEffect(() => {
@@ -112,6 +112,7 @@ function ratio(w: Work, layout: Layout) {
 function Card({ work, layout, ranked }: { work: Work; layout: Layout; ranked: boolean }) {
   const [index, setIndex] = useState(0)
   const { open, overlay } = useApp()
+  const swipe = useSwipe(index, work.pageCount, setIndex)
   if (work.isMasked) return <article>
     <div className="media masked" style={{ aspectRatio: 1 }}><LockKeyhole/>Скрыто на pixiv<HeartButton work={work}/></div>
   </article>
@@ -120,12 +121,14 @@ function Card({ work, layout, ranked }: { work: Work; layout: Layout; ranked: bo
   const useThumb = !index && layout !== 'Feed' && work.url.includes('/c/480x960/')
   const src = useThumb ? work.url : original
   return <article>
-    <div className="media" style={{ aspectRatio: ratio(work, layout) }} {...useSwipe(index, work.pageCount, setIndex)}>
+    <div className="media" style={{ aspectRatio: ratio(work, layout) }} {...swipe}>
       <button className="cover" onClick={() => open(work.id, index)} aria-label={title}>
         <Picture url={src} alt={title} fallback={index ? undefined : useThumb ? original : work.url}/>
       </button>
-      {ranked && <span className="rank">#{work.rank}</span>}
-      {work.xRestrict > 0 && <span className="age">18+</span>}
+      {(ranked || work.xRestrict > 0) && <div className="badges">
+        {ranked && <span className="rank">#{work.rank}</span>}
+        {work.xRestrict > 0 && <span className="age">18+</span>}
+      </div>}
       <Pager index={index} count={work.pageCount} change={setIndex}/>
       <button className="icon save-file" aria-label="Скачать" title="Скачать" onClick={() => overlay({ kind: 'download', work, index })}><Download/></button>
       <HeartButton work={work}/>

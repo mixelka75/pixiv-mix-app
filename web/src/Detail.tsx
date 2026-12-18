@@ -71,7 +71,10 @@ export function DetailView({ id, start, close }: { id: string; start: number; cl
         </div>
         <div className="info">
           <h2>{w.title || 'Без названия'}</h2>
-          <a target="_blank" rel="noreferrer" href={`https://www.pixiv.net/users/${w.userId}`}>{w.userName} <ExternalLink size={14}/></a>
+          <a className="artist" target="_blank" rel="noreferrer" href={`https://www.pixiv.net/users/${w.userId}`}>
+            <Picture avatar url={w.profileImageUrl || ''} alt={w.userName}/>
+            {w.userName} <ExternalLink size={14}/>
+          </a>
           <div className="stats">
             <span title="Просмотры"><Eye/>{format.format(w.viewCount)}</span>
             <span title="Закладки"><Heart/>{format.format(w.bookmarkCount + Number(!!app.bookmark(w)) - Number(!!w.bookmarkData))}</span>

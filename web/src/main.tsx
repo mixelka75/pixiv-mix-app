@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@fontsource-variable/manrope'
 import './styles.css'
+import './navigation.css'
 import { Pixiv } from './api'
 import { AppContext, type Overlay, type State, type Theme } from './context'
 import { type Bookmark, type Work } from './model'
@@ -171,10 +172,6 @@ function App() {
       })
     },
   }
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    document.documentElement.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'Light' ? '#fff' : '#111214')
-  }, [theme])
   return <AppContext.Provider value={app}>
     <Browse tab={where.tab} tag={where.tag} navigate={navigate} recent={recent} clear={() => setRecent([])}/>
     {where.id && <DetailView key={where.id} id={where.id} start={where.page} close={closeWork}/>}

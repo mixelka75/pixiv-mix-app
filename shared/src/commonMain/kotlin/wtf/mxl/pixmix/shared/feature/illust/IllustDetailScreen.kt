@@ -39,7 +39,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -62,7 +61,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import wtf.mxl.pixmix.shared.domain.model.IllustDetail
@@ -263,7 +261,7 @@ private fun DetailContent(
         }
 
         when (relatedLayout) {
-            FeedLayout.Grid -> {
+            FeedLayout.Grid, FeedLayout.Masonry -> {
                 related.chunked(columns).forEach { row ->
                     item(key = "related-row-${row.firstOrNull()?.id}") {
                         Row(

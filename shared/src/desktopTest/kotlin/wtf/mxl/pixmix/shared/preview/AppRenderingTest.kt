@@ -130,6 +130,9 @@ class AppRenderingTest {
                 PreviewFixture(dispatcher, loggedIn = true).use { fixture ->
                     advanceUntilIdle()
                     val main = (fixture.root.stack.value.active.instance as RootComponent.Child.Main).component
+                    assertEquals(FeedLayout.Masonry, main.home.layout.value)
+                    capture("$label-home-masonry", width, height, dispatcher) { RootContent(fixture.root) }
+                    fixture.prefs.setFeedLayout(FeedLayout.Grid)
                     capture("$label-home-grid", width, height, dispatcher) { RootContent(fixture.root) }
                     fixture.prefs.setFeedLayout(FeedLayout.Feed)
                     capture("$label-home-feed", width, height, dispatcher) { RootContent(fixture.root) }
@@ -139,6 +142,9 @@ class AppRenderingTest {
                     advanceUntilIdle()
                     main.select(Tab.Search)
                     capture("$label-search", width, height, dispatcher) { RootContent(fixture.root) }
+                    if (label == "phone") {
+                        capture("phone-search-narrow", 320, 740, dispatcher, fontScale = 1.3f) { RootContent(fixture.root) }
+                    }
                     main.search.clearQuery()
                     capture("$label-search-empty", width, height, dispatcher) { RootContent(fixture.root) }
                     main.select(Tab.Bookmarks)
@@ -154,6 +160,7 @@ class AppRenderingTest {
                     capture("$label-settings", width, height, dispatcher) { RootContent(fixture.root) }
                     main.select(Tab.Home)
                     fixture.prefs.setThemeMode(ThemeMode.Dark)
+                    fixture.prefs.setFeedLayout(FeedLayout.Masonry)
                     capture("$label-home-dark", width, height, dispatcher) { RootContent(fixture.root) }
                     if (label == "phone") {
                         fixture.prefs.setThemeMode(ThemeMode.Light)

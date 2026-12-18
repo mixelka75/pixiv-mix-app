@@ -52,7 +52,7 @@ jobs:
           BADGING=$("$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK")
           test "$(echo "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = "wtf.mxl.pixmix"
           VERSION_CODE=$(echo "$BADGING" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p")
-          test "$VERSION_CODE" -gt 12 || { echo "::error::Increase versionCode before releasing an update."; exit 1; }
+          test "$VERSION_CODE" -gt 13 || { echo "::error::Increase versionCode before releasing an update."; exit 1; }
 
       - name: Stage APK
         run: |

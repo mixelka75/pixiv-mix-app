@@ -1,53 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowUp, Bookmark, ChevronDown, Columns3, Compass, GalleryVertical, History, LayoutGrid,
-  LoaderCircle, LogIn, RefreshCw, Search, Settings, Trash2, Trophy, UserRound, X,
+  ArrowUp, Bookmark, ChevronDown, History,
+  LoaderCircle, LockKeyhole, RefreshCw, Trash2,
 } from 'lucide-react'
 import { type Layout, useApp } from './context'
-import { Failure, Gallery, useVisible } from './Gallery'
+import { Failure, Gallery } from './Gallery'
 import { initialFilter, modes, orders, periods, unique, type Cursor, type Filter, type Source, type Work } from './model'
 import { deleteFolder, raw } from './storage'
-import icon from './icon.svg'
+import { Header, tabs } from './Navigation'
+import { GalleryOptions } from './GalleryOptions'
 
-const tabs = [
-  ['home', 'Лента', Compass], ['ranking', 'Рейтинг', Trophy], ['saved', 'Закладки', Bookmark], ['history', 'История', History],
-] as const
-const layouts = [['Masonry', 'Мозаика', Columns3], ['Grid', 'Сетка', LayoutGrid], ['Feed', 'Лента по одной', GalleryVertical]] as const
-const types = [['all', 'Все работы'], ['illust', 'Иллюстрации'], ['manga', 'Манга'], ['ugoira', 'Анимация']]
 const names = { home: 'Для вас', ranking: 'Рейтинг', saved: 'Закладки', history: 'История', search: 'Поиск' }
-
-function Header({ tab, tag, navigate }: { tab: string; tag: string; navigate: (tab: string) => void }) {
-  const { api, overlay, search } = useApp()
-  const input = useRef<HTMLInputElement>(null)
-  const [query, setQuery] = useState(tag)
-  useEffect(() => { setQuery(tag) }, [tag])
-  useEffect(() => {
-    function focus(e: KeyboardEvent) {
-      if (e.key === '/' && !document.querySelector('dialog[open]') && document.activeElement !== input.current) {
-        e.preventDefault()
-        input.current?.focus()
-      }
-    }
-    window.addEventListener('keydown', focus)
-    return () => window.removeEventListener('keydown', focus)
-  }, [])
-  return <header><div className="wrap header-inner">
-    <button className="logo" onClick={() => navigate('home')}><img src={icon} alt=""/>Pix<span>Mix</span></button>
-    <nav>{tabs.map(([key, title, Icon]) =>
-      <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => navigate(key)}><Icon/>{title}</button>)}
-    </nav>
-    <form className="search" role="search" onSubmit={e => { e.preventDefault(); search(query); input.current?.blur() }}>
-      <button aria-label="Найти"><Search/></button>
-      <input ref={input} placeholder="Поиск по тегам" aria-label="Поиск по тегам" value={query} onChange={e => setQuery(e.target.value)}/>
-      {query ? <button type="button" aria-label="Очистить" onClick={() => { setQuery(''); input.current?.focus() }}><X/></button> : <kbd>/</kbd>}
-    </form>
-    <button className="icon gear" aria-label="Настройки" onClick={() => overlay({ kind: 'settings' })}><Settings/></button>
-    <button className={api.user ? 'account icon' : 'login button primary'} onClick={() => overlay({ kind: 'login' })} aria-label={api.user ? 'Аккаунт' : 'Войти'}>
-      {api.user ? <UserRound/> : <><LogIn/>Войти</>}
-    </button>
-  </div></header>
-}
 
 function Select({ label, value, options, change }: { label: string; value: string; options: string[][]; change: (s: string) => void }) {
   return <div className="select">
@@ -95,21 +59,28 @@ export function Browse({ tab, tag, navigate, recent, clear }: Props) {
       return last.next
     },
   })
-  const [sentinel, visible] = useVisible<HTMLDivElement>(600)
+  const sentinel = useRef<HTMLDivElement>(null)
   const { hasNextPage, fetchNextPage, isFetching, isError } = feed
   // Discovery cannot filter by type on the server. If a batch has no
   // matches, wait for explicit input instead of requesting pages forever.
   const typeMatches = (w: Work) => ['illust', 'manga', 'ugoira'][w.illustType] === f.content
   const autoLoad = !personalized || f.content === 'all' || !!feed.data?.pages.at(-1)?.works.some(typeMatches)
   useEffect(() => {
-    if (autoLoad && visible && hasNextPage && !isFetching && !isError && !document.querySelector('dialog[open]')) void fetchNextPage()
-  }, [autoLoad, visible, hasNextPage, isFetching, isError, fetchNextPage])
+    if (!autoLoad || !hasNextPage || isFetching || isError) return
+    // Measure the current results. A short tab like History may have had
+    // its footer in view before switching back to a long Discovery feed.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !document.querySelector('dialog[open]')) void fetchNextPage()
+    }, { rootMargin: '600px' })
+    observer.observe(sentinel.current!)
+    return () => observer.disconnect()
+  }, [source, tag, autoLoad, hasNextPage, isFetching, isError, fetchNextPage])
   useEffect(() => {
     const scroll = () => setTop(window.scrollY > 800)
     window.addEventListener('scroll', scroll)
     return () => window.removeEventListener('scroll', scroll)
   }, [])
-  const title = source === 'search' ? '#' + tag : guest && source === 'home' ? 'Популярное сегодня' : names[source]
+  const title = source === 'search' ? '#' + tag : guest && source === 'home' ? 'Лента дня' : names[source]
   useEffect(() => { document.title = title + ' · PixMix' }, [title])
   function filter(patch: Partial<Filter>) {
     setOptions(prev => ({ ...prev, [source]: { ...prev[source], ...patch } }))
@@ -121,16 +92,16 @@ export function Browse({ tab, tag, navigate, recent, clear }: Props) {
   if (local && sort === 'Name') works.sort((a, b) => a.title.localeCompare(b.title))
   if (local && sort === 'Oldest') works.reverse()
   const folder = library.folders.find(v => v.id === f.folder)
-  const chips = source === 'saved' ? [
+  const chips = [
     ['local', 'Коллекции'], ...(!guest ? [['public', 'На pixiv'], ['private', 'Приватные']] : []),
     ...library.folders.map(v => [v.id, v.name]),
-  ] : types
+  ]
   const showAge = source === 'home' || source === 'search'
   return <>
     <Header tab={source} tag={tag} navigate={navigate}/>
     <main className="wrap">
-      <div className="heading">
-        <h1>{title}</h1>
+      <div className={showAge && !guest ? "heading with-age" : "heading"}>
+        <h1 title={title}>{title}</h1>
         {!historyView && !local && <button className="icon refresh" title="Обновить" aria-label="Обновить" disabled={isFetching}
           onClick={() => client.resetQueries({ queryKey: key })}><RefreshCw className={isFetching ? 'spin' : ''}/></button>}
         {historyView && !!recent.length && <button className="icon" aria-label="Очистить историю" onClick={() => { if (confirm('Очистить историю просмотра?')) clear() }}><Trash2/></button>}
@@ -140,22 +111,24 @@ export function Browse({ tab, tag, navigate, recent, clear }: Props) {
           catch { notify('Не удалось удалить коллекцию.') }
         }}><Trash2/></button>}
         <div className="spacer"/>
-        <div className="layout">{layouts.map(([value, name, Icon]) =>
-          <button key={value} className="icon" title={name} aria-label={name} aria-pressed={layout === value}
-            onClick={() => { setLayout(value); localStorage.setItem('feed_layout', value) }}><Icon/></button>)}</div>
+        {showAge && (guest
+          ? <button className="age-login" aria-label="Войти для доступа к фильтру 18+" title="Войти для доступа к фильтру 18+"
+              onClick={() => overlay({ kind: 'login' })}><LockKeyhole size={15}/>18+</button>
+          : <div className="age-filter" role="group" aria-label="Возраст">
+              {modes.map(([mode, label]) => <button key={mode} aria-pressed={mode === f.mode}
+                onClick={() => filter({ mode })}>{label}</button>)}
+            </div>)}
+        <GalleryOptions key={source} layout={layout} setLayout={value => {
+          setLayout(value)
+          localStorage.setItem('feed_layout', value)
+        }} content={source === 'saved' || historyView ? undefined : f.content} setContent={content => filter({ content })}/>
       </div>
-      {!historyView && <div className="tools">
-        <div className="chips">{chips.map(([key, text]) => <button key={key} aria-pressed={(source === 'saved' ? f.folder : f.content) === key}
-          onClick={() => filter(source === 'saved' ? { folder: key } : { content: key })}>{text}</button>)}</div>
+      {source !== 'home' && !historyView && <div className="tools">
+        {source === 'saved' && <div className="chips">{chips.map(([key, text]) => <button key={key}
+          aria-pressed={f.folder === key} onClick={() => filter({ folder: key })}>{text}</button>)}</div>}
         <div className="filters">
           {source === 'ranking' && <Select label="Период" value={f.period} options={guest ? periods.slice(0, 5) : periods} change={period => filter({ period })}/>}
           {source === 'search' && <Select label="Сортировка" value={f.order} options={orders} change={order => filter({ order })}/>}
-          {showAge && (guest
-            ? <button className="text" onClick={() => overlay({ kind: 'login' })}>Войти для доступа к фильтру 18+</button>
-            : <div className="age-filter" role="group" aria-label="Возраст">
-                {modes.map(([mode, label]) => <button key={mode} aria-pressed={mode === f.mode}
-                  onClick={() => filter({ mode })}>{label}</button>)}
-              </div>)}
           {local && <Select label="Сортировка" value={sort} options={[['Newest', 'Сначала новые'], ['Oldest', 'Сначала старые'], ['Name', 'По названию']]}
             change={v => { setSort(v); localStorage.setItem('bookmark_sort', v) }}/>}
           {guest && local && <button className="text" onClick={() => overlay({ kind: 'login' })}>Войти в pixiv</button>}

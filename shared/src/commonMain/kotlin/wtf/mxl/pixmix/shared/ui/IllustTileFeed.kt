@@ -1,11 +1,11 @@
 package wtf.mxl.pixmix.shared.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,9 +35,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -46,12 +45,6 @@ import wtf.mxl.pixmix.shared.domain.model.IllustSummary
 import wtf.mxl.pixmix.shared.domain.model.XRestrict
 import wtf.mxl.pixmix.shared.util.toMasterPreviewUrl
 import wtf.mxl.pixmix.shared.util.toSmallSquareUrl
-
-/** Above this width the Feed layout switches to a packed masonry of tiles. */
-val WIDE_FEED_BREAKPOINT = 720.dp
-
-/** Minimum tile width — staggered grid picks as many columns as fit at this size. */
-private val TILE_MIN_WIDTH = 220.dp
 
 @Composable
 fun IllustTileFeed(
@@ -98,12 +91,16 @@ fun IllustTileFeed(
 
     val direction = LocalLayoutDirection.current
     val sidePadding = contentPadding.calculateLeftPadding(direction) + contentPadding.calculateRightPadding(direction)
-    val gutter = 12.dp
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val usableWidth = (maxWidth - sidePadding).coerceAtLeast(1.dp)
-        val columnsCount = ((usableWidth + gutter) / (TILE_MIN_WIDTH + gutter))
-            .toInt().coerceAtLeast(1)
+        val gutter = if (maxWidth < 600.dp) 10.dp else 18.dp
+        val columnsCount = when {
+            usableWidth < 262.dp -> 1
+            usableWidth < 560.dp -> 2
+            usableWidth < 840.dp -> 3
+            else -> ((usableWidth + gutter) / (225.dp + gutter)).toInt().coerceIn(3, 8)
+        }
         // Width of a single tile column (in dp). Used to compute deterministic tile heights
         // so the staggered grid never leaves vertical gaps mid-column.
         val tileWidth = ((usableWidth - gutter * (columnsCount - 1)) / columnsCount).coerceAtLeast(1.dp)
@@ -129,6 +126,7 @@ fun IllustTileFeed(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Tile(
     illust: IllustSummary,
@@ -141,80 +139,54 @@ private fun Tile(
     // default to a square so the tile doesn't degenerate to 0-height (which manifests as
     // big visual gaps because surrounding tiles try to fill around an invisible item).
     val ratio = if (illust.width <= 0 || illust.height <= 0) 1f
-        else (illust.width.toFloat() / illust.height).coerceIn(0.3f, 3f)
+        else (illust.width.toFloat() / illust.height).coerceIn(0.56f, 1.8f)
     // Compute height in dp so the staggered grid measures items deterministically — using
     // Modifier.aspectRatio inside a staggered grid can produce mid-column gaps because the
     // grid pre-allocates space before the modifier resolves.
-    val tileHeight = tileWidth / ratio
-    val tileMod = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(18.dp))
-        .background(MaterialTheme.colorScheme.surface)
-        .clickable(onClickLabel = "Открыть иллюстрацию", role = Role.Button, onClick = onClick)
-
+    val tileHeight = (tileWidth / ratio).coerceAtLeast(if (illust.pageCount > 1) 146.dp else 96.dp)
     val pagerState = if (illust.pageCount > 1)
         rememberPagerState(pageCount = { illust.pageCount }) else null
+    val tileMod = Modifier.fillMaxWidth().combinedClickable(
+        role = Role.Button, onClickLabel = "Открыть иллюстрацию", onClick = onClick,
+        onLongClickLabel = "Скачать", onLongClick = { actions.onDownloadClick(illust, pagerState?.currentPage) },
+    )
     Column(modifier = tileMod) {
-      Box(modifier = Modifier.fillMaxWidth().height(tileHeight)) {
-        if (pagerState == null) {
-            LayeredPixivImage(
-                placeholderUrl = illust.thumbnailUrl.toSmallSquareUrl(),
-                fullUrl = illust.thumbnailUrl.toMasterPreviewUrl(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                loadFullRes = loadFullRes,
-                showLoadingBadge = false,
-            )
-        } else {
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { i ->
+        Box(modifier = Modifier.fillMaxWidth().height(tileHeight).clip(RoundedCornerShape(15.dp))) {
+            if (pagerState == null) {
                 LayeredPixivImage(
-                    placeholderUrl = illust.thumbnailUrl.toSmallSquareUrl(i),
-                    fullUrl = illust.thumbnailUrl.toMasterPreviewUrl(pageIndex = i),
+                    placeholderUrl = illust.thumbnailUrl.toSmallSquareUrl(),
+                    fullUrl = illust.thumbnailUrl.toMasterPreviewUrl(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    loadFullRes = loadFullRes && i == pagerState.currentPage,
+                    loadFullRes = loadFullRes,
                     showLoadingBadge = false,
                 )
+            } else {
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { i ->
+                    LayeredPixivImage(
+                        placeholderUrl = illust.thumbnailUrl.toSmallSquareUrl(i),
+                        fullUrl = illust.thumbnailUrl.toMasterPreviewUrl(pageIndex = i),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        loadFullRes = loadFullRes && i == pagerState.currentPage,
+                        showLoadingBadge = false,
+                    )
+                }
             }
-        }
-        TileBadges(illust = illust, modifier = Modifier.fillMaxSize())
-        if (pagerState != null) ImagePagerControls(pagerState)
-        if (pagerState != null) {
-            Surface(
-                color = Color(0xCC000000),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(6.dp),
-                shape = RoundedCornerShape(50),
-            ) {
-                Text(
-                    "${pagerState.currentPage + 1}/${illust.pageCount}",
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                )
+            if (illust.xRestrict != XRestrict.Safe) {
+                TileBadge(if (illust.xRestrict == XRestrict.R18) "R-18" else "R-18G", Modifier.align(Alignment.TopStart))
             }
+            if (pagerState != null) {
+                ImagePagerControls(pagerState, compact = true)
+                TileBadge("${pagerState.currentPage + 1} / ${illust.pageCount}", Modifier.align(Alignment.TopEnd))
+            }
+            GridActions(
+                illust = illust,
+                actions = actions,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+            )
         }
-        TileOverlayActions(
-            illust = illust,
-            actions = actions,
-            currentPageIndex = pagerState?.currentPage,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
-        )
-      }
-      Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(illust.title.ifBlank { "Без названия" }, style = MaterialTheme.typography.titleSmall,
-              maxLines = 1, overflow = TextOverflow.Ellipsis)
-          Text(illust.author.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-    }
-}
-
-@Composable
-private fun TileBadges(illust: IllustSummary, modifier: Modifier = Modifier) {
-    Box(modifier = modifier) {
-        if (illust.xRestrict == XRestrict.R18) TileBadge("R-18", Modifier.align(Alignment.TopStart))
-        if (illust.xRestrict == XRestrict.R18G) TileBadge("R-18G", Modifier.align(Alignment.TopStart))
-        if (illust.pageCount > 1) TileBadge("${illust.pageCount}", Modifier.align(Alignment.TopEnd))
+        ArtworkCaption(illust, actions)
     }
 }
 
@@ -223,7 +195,7 @@ private fun TileBadge(text: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.padding(6.dp),
         color = Color(0xCC000000),
-        shape = RoundedCornerShape(4.dp),
+        shape = RoundedCornerShape(8.dp),
     ) {
         Text(
             text,

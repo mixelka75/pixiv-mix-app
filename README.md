@@ -20,7 +20,9 @@ No ads, no web wrapper, no Electron — just your art feed.
 
 ## Features
 
-- **Browse the way you want** — endless feed, grid, ranking, search by tag.
+- **For you** shows recommendations from pixiv Discovery when you sign in. Guests see works from the daily ranking.
+- **Feed layout** — use the sliders icon above the gallery to switch between masonry, square tiles and one work at a time.
+- **Downloads** are available on the artwork page. In the native app you can also press and hold an image in masonry or grid view.
 - **Multi-page works swipe inline** — no extra taps to see page 2/3/...
 - **Adaptive layout** — phone-style nav on small windows, desktop sidebar on big ones, image grids that follow your window size.
 - **Snappy image loading** — full-resolution images preload around the viewport, so scrolling stays smooth.
@@ -42,7 +44,7 @@ After you sign in, the feed shows pixiv Discovery recommendations. Choose genera
 
 ## Install (native)
 
-Grab the file for your platform from the [latest release](https://github.com/mixelka75/pixiv-mix-app/releases/latest) (file names below are from `v0.6.1`; the version numbers in filenames change each release):
+Grab the file for your platform from the [latest release](https://github.com/mixelka75/pixiv-mix-app/releases/latest) (file names below are from `v0.7.0`; the version numbers in filenames change each release):
 
 | Platform | File | What to do |
 |---|---|---|
